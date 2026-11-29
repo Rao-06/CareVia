@@ -1,18 +1,111 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { useFonts } from 'expo-font';
+import * as Notifications from 'expo-notifications';
+import { router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { PlusJakartaSans_400Regular } from '@expo-google-fonts/plus-jakarta-sans/400Regular';
+import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium';
+import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
+import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
+import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 
+import { AuthProvider, useAuth } from '@/features/auth/context/auth-provider';
+import {
+  cancelAllReminders,
+  configureForegroundPresentation,
+} from '@/features/reminders/services/notification-scheduler';
+import { colors, getNavigationTheme } from '@/theme';
+
+// A screen that fails to display shows a friendly "Try again" screen instead of a blank app.
+export { AppErrorScreen as ErrorBoundary } from '@/components/app-error-screen';
+
+// Keep the splash screen up until the Carevia fonts are ready.
 SplashScreen.preventAutoHideAsync();
+// Show medicine reminders even while Carevia is open.
+configureForegroundPresentation();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const navigationTheme = getNavigationTheme();
+
+/**
+ * Root layout: loads fonts, provides the auth session and theme, and splits
+ * the app into two protected areas:
+ * - (auth): welcome, login, register, forgot password — signed-out only.
+ * - (app):  dashboard tabs and profile — signed-in only.
+ * Expo Router redirects automatically when the session changes.
+ */
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  // If fonts fail to load, continue with system fonts rather than blocking the app.
+  if (!fontsLoaded && !fontError) return null;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <AuthProvider>
+      <ThemeProvider value={navigationTheme}>
+        <StatusBar style="dark" />
+        <RootNavigator />
+      </ThemeProvider>
+    </AuthProvider>
+  );
+}
+
+/**
+ * Tapping a reminder opens Carevia's Home screen (or Welcome if signed out).
+ * It never marks anything as taken.
+ */
+function useReminderTapNavigation() {
+  useEffect(() => {
+    const open = (response: Notifications.NotificationResponse | null) => {
+      if (response?.notification.request.content.data?.url === '/') {
+        router.navigate('/');
+        Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      }
+    };
+    Notifications.getLastNotificationResponseAsync()
+      .then(open)
+      .catch(() => undefined);
+    const subscription = Notifications.addNotificationResponseReceivedListener(open);
+    return () => subscription.remove();
+  }, []);
+}
+
+function RootNavigator() {
+  const { isSignedIn, restoring } = useAuth();
+  useReminderTapNavigation();
+
+  // The splash screen stays up until fonts are ready and a saved sign-in has been checked.
+  useEffect(() => {
+    if (!restoring) SplashScreen.hideAsync();
+  }, [restoring]);
+
+  // Signed out (including a fresh start, when preview data is gone): remove
+  // every reminder Carevia scheduled, so none refer to data that no longer exists.
+  useEffect(() => {
+    if (!isSignedIn && !restoring) cancelAllReminders().catch(() => undefined);
+  }, [isSignedIn, restoring]);
+
+  if (restoring) return null;
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: colors.background },
+      }}>
+      <Stack.Protected guard={isSignedIn} redirectTo="/welcome">
+        <Stack.Screen name="(app)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!isSignedIn} redirectTo="/">
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+    </Stack>
   );
 }

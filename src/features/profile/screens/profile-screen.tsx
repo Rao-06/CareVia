@@ -1,0 +1,254 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import {
+  AppText,
+  Avatar,
+  EmptyState,
+  GlassButton,
+  GlassCard,
+  GlassHeader,
+  GlassModal,
+  InfoRow,
+  ICON_SIZE,
+  LoadingState,
+  NoticeBanner,
+  ProgressBar,
+  Screen,
+} from '@/components/ui';
+import { useAuth } from '@/features/auth/context/auth-provider';
+import { spacing, useAppTheme } from '@/theme';
+import { formatLongDate } from '@/utils/date';
+
+import { ProfileSection } from '../components/profile-section';
+import { Tag } from '../components/tag';
+import { genderLabel } from '../constants';
+import { useProfile } from '../context/profile-provider';
+import { getProfileCompletion } from '../utils/profile-completion';
+
+type OpenDialog = 'none' | 'privacy' | 'logout';
+
+/** Patient profile overview (Profile tab). */
+export function ProfileScreen() {
+  const { colors } = useAppTheme();
+  const { state, reload, mode, justSaved, dismissSavedNotice } = useProfile();
+  const { session, signOut } = useAuth();
+  const [dialog, setDialog] = useState<OpenDialog>('none');
+  const [signingOut, setSigningOut] = useState(false);
+
+  // The "saved" confirmation shows once, then clears when the patient leaves this tab.
+  useFocusEffect(useCallback(() => dismissSavedNotice, [dismissSavedNotice]));
+
+  const header = <GlassHeader large title="Profile" subtitle="Your details and account" />;
+
+  if (state.status === 'loading') {
+    return (
+      <Screen header={header} edges={['top']}>
+        <LoadingState message="Loading your profile…" />
+      </Screen>
+    );
+  }
+
+  if (state.status === 'error') {
+    return (
+      <Screen header={header} edges={['top']}>
+        <EmptyState
+          tone="danger"
+          icon="cloud-offline-outline"
+          title="Profile not available"
+          message={`${state.message} Please try again.`}
+          action={<GlassButton title="Try again" onPress={reload} />}
+        />
+      </Screen>
+    );
+  }
+
+  const { profile } = state;
+  const completion = getProfileCompletion(profile);
+  const isPreview = mode === 'development-preview' || session?.mode === 'development-preview';
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+      // Protected routes return the patient to the welcome screen.
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  return (
+    <Screen header={header} edges={['top']}>
+      {justSaved ? <NoticeBanner tone="success" title="Profile saved" message="Your changes have been saved." /> : null}
+      <GlassCard style={styles.summary}>
+        <View style={styles.identity}>
+          <Avatar name={profile.fullName} uri={profile.avatarUri} size={72} />
+          <View style={styles.summaryText}>
+            <AppText variant="heading" color="primaryDeep" style={styles.name} numberOfLines={2}>
+              {profile.fullName}
+            </AppText>
+            <AppText variant="caption" color="textSecondary" numberOfLines={1}>
+              {profile.email}
+            </AppText>
+            {profile.phone ? (
+              <AppText variant="caption" color="textSecondary">
+                {profile.phone}
+              </AppText>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.completion}>
+          <View style={styles.completionLabel}>
+            <AppText variant="label">Profile completion</AppText>
+            <AppText variant="label" color="primary">
+              {completion.done} of {completion.total}
+            </AppText>
+          </View>
+          <ProgressBar
+            progress={completion.ratio}
+            accessibilityLabel={`Profile ${completion.done} of ${completion.total} details added`}
+          />
+          {completion.missing.length > 0 ? (
+            <AppText variant="caption" color="textSecondary">
+              Still to add: {completion.missing.join(', ')}.
+            </AppText>
+          ) : (
+            <AppText variant="caption" color="success">
+              All your personal details are added.
+            </AppText>
+          )}
+        </View>
+
+        <GlassButton
+          title="Edit profile"
+          variant="secondary"
+          icon={<Ionicons name="create-outline" size={ICON_SIZE.md} color={colors.primary} />}
+          onPress={() => router.push('/edit-profile')}
+        />
+      </GlassCard>
+
+      <ProfileSection icon="person-outline" title="Personal information">
+        <InfoRow icon="person-circle-outline" label="Full name" value={profile.fullName} />
+        <InfoRow
+          icon="mail-outline"
+          label="Email address"
+          value={profile.email}
+          accessory={profile.emailVerified ? null : <Tag label="Not verified yet" tone="warning" />}
+        />
+        <InfoRow icon="call-outline" label="Phone number" value={profile.phone} />
+        <InfoRow
+          icon="calendar-outline"
+          label="Date of birth"
+          value={profile.dateOfBirth ? formatLongDate(profile.dateOfBirth) : null}
+        />
+        <InfoRow icon="male-female-outline" label="Gender (optional)" value={genderLabel(profile.gender)} />
+        <InfoRow icon="home-outline" label="Address (optional)" value={profile.address} />
+      </ProfileSection>
+
+      <ProfileSection
+        icon="heart-outline"
+        title="Health information"
+        description="Optional. Provided by you and not checked by Carevia.">
+        <InfoRow icon="water-outline" label="Blood group" value={profile.health.bloodGroup} />
+        <InfoRow icon="alert-circle-outline" label="Known allergies" value={profile.health.allergies} />
+        <InfoRow icon="document-text-outline" label="Health notes" value={profile.health.notes} />
+        <AppText variant="caption" color="textSecondary">
+          Carevia does not give medical advice. Always follow your doctor or pharmacist.
+        </AppText>
+      </ProfileSection>
+
+      <ProfileSection icon="settings-outline" title="Account settings">
+        <InfoRow icon="id-card-outline" label="Account type" value="Patient" />
+        <InfoRow
+          icon="shield-checkmark-outline"
+          label="Sign-in"
+          value={isPreview ? 'Development preview (not a real account)' : 'Carevia account'}
+        />
+        <InfoRow
+          icon="people-outline"
+          label="Caregivers"
+          value="Who can help with your medicines"
+          onPress={() => router.push('/caregivers')}
+        />
+        <InfoRow
+          icon="notifications-outline"
+          label="Reminders"
+          value="When and how Carevia reminds you"
+          onPress={() => router.push('/reminders')}
+        />
+        <InfoRow
+          icon="lock-closed-outline"
+          label="Privacy"
+          value="How your information is handled"
+          onPress={() => setDialog('privacy')}
+        />
+        <GlassButton
+          title="Log out"
+          variant="outline"
+          icon={<Ionicons name="log-out-outline" size={ICON_SIZE.md} color={colors.primary} />}
+          onPress={() => setDialog('logout')}
+        />
+      </ProfileSection>
+
+      <GlassModal visible={dialog === 'privacy'} title="Your privacy" onClose={() => setDialog('none')}>
+        <AppText>
+          Your profile and health details are yours. Carevia only uses them to help you manage your medicines.
+        </AppText>
+        <AppText>Caregivers only see what you choose to share, and you can remove their access at any time.</AppText>
+        <AppText>Carevia never stores your password on this phone.</AppText>
+        {isPreview ? (
+          <NoticeBanner
+            tone="warning"
+            title="Development preview"
+            message="Right now your details are kept in this phone's memory only. They are not sent anywhere and are cleared when the app closes."
+          />
+        ) : null}
+      </GlassModal>
+
+      <GlassModal
+        visible={dialog === 'logout'}
+        title="Log out?"
+        closeLabel="Stay signed in"
+        onClose={() => setDialog('none')}
+        actions={<GlassButton title="Log out" variant="danger" loading={signingOut} onPress={handleSignOut} />}>
+        <AppText>You will need to sign in again to see your medicines.</AppText>
+        {isPreview ? (
+          <AppText color="textSecondary">
+            In the preview, your profile details will be kept until the app closes.
+          </AppText>
+        ) : null}
+      </GlassModal>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  summary: {
+    padding: spacing.xl,
+    gap: spacing.lg,
+  },
+  identity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+  },
+  summaryText: {
+    flex: 1,
+    gap: 2,
+  },
+  name: {
+    fontSize: 20,
+    lineHeight: 28,
+  },
+  completion: {
+    alignSelf: 'stretch',
+    gap: spacing.sm,
+  },
+  completionLabel: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+});
