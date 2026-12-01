@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
@@ -108,6 +109,8 @@ export function GlassButton({
   const extraHit = Math.max(0, (MIN_TOUCH_TARGET - height) / 2);
   const filled = variant === 'primary' || variant === 'danger';
   const textOnly = variant === 'ghost' || variant === 'dangerGhost';
+  // Primary buttons get a gentle forest-green gradient (Primary → Deep Green).
+  const gradient = variant === 'primary' && !isDisabled;
 
   return (
     <Pressable
@@ -132,16 +135,28 @@ export function GlassButton({
         flex && styles.flex,
       ]}
       {...rest}>
-      <View style={styles.content}>
-        {loading ? <ActivityIndicator size="small" color={fg} /> : icon}
-        <AppText
-          variant={size === 'md' ? 'bodyStrong' : 'label'}
-          style={{ color: fg }}
-          numberOfLines={2}
-          align="center">
-          {title}
-        </AppText>
-      </View>
+      {({ pressed }) => (
+        <>
+          {gradient ? (
+            <LinearGradient
+              colors={pressed ? [colors.primaryDeep, colors.primaryDeep] : [colors.primary, colors.primaryDeep]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[StyleSheet.absoluteFill, styles.gradient]}
+            />
+          ) : null}
+          <View style={styles.content}>
+            {loading ? <ActivityIndicator size="small" color={fg} /> : icon}
+            <AppText
+              variant={size === 'md' ? 'bodyStrong' : 'label'}
+              style={{ color: fg }}
+              numberOfLines={2}
+              align="center">
+              {title}
+            </AppText>
+          </View>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -174,6 +189,9 @@ const styles = StyleSheet.create({
   flex: {
     flexGrow: 1,
     flexBasis: 140,
+  },
+  gradient: {
+    borderRadius: radius.md - 1,
   },
   content: {
     flexDirection: 'row',

@@ -28,5 +28,7 @@ export { PasswordInput, type PasswordInputProps } from './password-input';
 export { PressableField, type PressableFieldProps } from './pressable-field';
 export { ProgressBar, type ProgressBarProps } from './progress-bar';
 export { Screen, type ScreenProps } from './screen';
+export { SectionHeader, type SectionHeaderProps } from './section-header';
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from './segmented-control';
+export { SettingsList, SettingsRow, type SettingsRowProps } from './settings-row';
 export { StatusBadge, type StatusBadgeProps } from './status-badge';

@@ -12,11 +12,13 @@ import {
   IconButton,
   NoticeBanner,
   Screen,
+  SectionHeader,
   SegmentedControl,
+  SettingsList,
 } from '@/components/ui';
 import { SwitchRow } from '@/components/ui/switch-row';
 import { describeUpcoming } from '@/features/schedules/logic/describe-schedule';
-import { spacing, useAppTheme } from '@/theme';
+import { radius, spacing, useAppTheme } from '@/theme';
 
 import { FOLLOW_UP_OPTIONS, REMINDER_WINDOW_DAYS } from '../constants';
 import { useReminders } from '../context/reminders-provider';
@@ -82,26 +84,28 @@ export function RemindersScreen() {
 
       {/* Settings */}
       <GlassCard>
-        <SwitchRow
-          label="Medicine reminders"
-          description="Remind me when it is time to take a medicine."
-          value={settings.enabled}
-          onChange={(enabled) => updateSettings({ enabled })}
-        />
-        <SwitchRow
-          label="Show medicine names"
-          description="Off: reminders only say it is time for your medicine, so others cannot see your medicines on your lock screen."
-          value={settings.showMedicineNames}
-          disabled={!settings.enabled}
-          onChange={(showMedicineNames) => updateSettings({ showMedicineNames })}
-        />
-        <SwitchRow
-          label="Remind me again"
-          description="A second reminder if I have not marked the dose as taken or skipped."
-          value={settings.followUpEnabled}
-          disabled={!settings.enabled}
-          onChange={(followUpEnabled) => updateSettings({ followUpEnabled })}
-        />
+        <SettingsList>
+          <SwitchRow
+            label="Medicine reminders"
+            description="Remind me when it is time to take a medicine."
+            value={settings.enabled}
+            onChange={(enabled) => updateSettings({ enabled })}
+          />
+          <SwitchRow
+            label="Show medicine names"
+            description="Off: reminders only say it is time for your medicine, so others cannot see your medicines on your lock screen."
+            value={settings.showMedicineNames}
+            disabled={!settings.enabled}
+            onChange={(showMedicineNames) => updateSettings({ showMedicineNames })}
+          />
+          <SwitchRow
+            label="Remind me again"
+            description="A second reminder if I have not marked the dose as taken or skipped."
+            value={settings.followUpEnabled}
+            disabled={!settings.enabled}
+            onChange={(followUpEnabled) => updateSettings({ followUpEnabled })}
+          />
+        </SettingsList>
         {settings.enabled && settings.followUpEnabled ? (
           <View style={styles.followUp}>
             <AppText variant="label">Second reminder after</AppText>
@@ -126,13 +130,13 @@ export function RemindersScreen() {
             title="Reminders may be a few minutes late"
             message="Your phone may delay reminders to save battery. Allow “Alarms & reminders” for Carevia so they arrive on time."
           />
-          <GlassButton title="Allow on-time reminders" variant="secondary" onPress={requestExactAlarm} />
+          <GlassButton title="Allow on-time reminders" variant="secondary" size="sm" onPress={requestExactAlarm} />
         </GlassCard>
       ) : null}
 
       {/* Upcoming */}
       <GlassCard>
-        <AppText variant="heading">Coming up</AppText>
+        <SectionHeader title="Coming up" />
         {!settings.enabled ? (
           <AppText color="textSecondary">Reminders are turned off.</AppText>
         ) : planned.length === 0 ? (
@@ -142,11 +146,13 @@ export function RemindersScreen() {
         ) : (
           planned.slice(0, UPCOMING_SHOWN).map((r) => (
             <View key={r.id} style={styles.upcomingRow} accessible>
-              <Ionicons
-                name={r.kind === 'dose' ? 'alarm-outline' : 'refresh-outline'}
-                size={ICON_SIZE.md}
-                color={colors.emerald}
-              />
+              <View style={[styles.upcomingIcon, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons
+                  name={r.kind === 'dose' ? 'alarm-outline' : 'refresh-outline'}
+                  size={ICON_SIZE.md}
+                  color={colors.primary}
+                />
+              </View>
               <View style={styles.flex}>
                 <AppText variant="bodyStrong">{describeUpcoming(r.fireAt, now)}</AppText>
                 <AppText variant="caption" color="textSecondary">
@@ -171,7 +177,13 @@ export function RemindersScreen() {
         <GlassCard>
           <AppText variant="heading">Test a reminder</AppText>
           <AppText color="textSecondary">Sends a sample reminder in about 5 seconds.</AppText>
-          <GlassButton title="Send a test reminder" variant="secondary" onPress={sendTest} />
+          <GlassButton
+            title="Send a test reminder"
+            variant="secondary"
+            size="sm"
+            icon={<Ionicons name="paper-plane-outline" size={ICON_SIZE.sm} color={colors.primary} />}
+            onPress={sendTest}
+          />
           {testState === 'sent' ? (
             <NoticeBanner tone="success" message="Test reminder on its way. You can leave the app to see it." />
           ) : null}
@@ -189,6 +201,13 @@ export function RemindersScreen() {
 }
 
 const styles = StyleSheet.create({
+  upcomingIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   followUp: {
     gap: spacing.sm,
   },

@@ -24,9 +24,9 @@ export function getStatusStyle(status: DoseStatus, colors: ThemeColors): StatusS
     case 'upcoming':
       return {
         label: 'Upcoming',
-        foreground: colors.info,
-        background: colors.infoSoft,
-        accent: colors.info,
+        foreground: colors.primary,
+        background: colors.primarySoft,
+        accent: colors.emerald,
       };
     case 'due':
       return {

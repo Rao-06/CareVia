@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, ICON_SIZE, StatusBadge } from '@/components/ui';
-import { getStatusStyle, MIN_TOUCH_TARGET, spacing, useAppTheme } from '@/theme';
+import { getStatusStyle, spacing, useAppTheme } from '@/theme';
 import { formatTime } from '@/utils/date';
 
 import type { HistoryEntry } from '../types';
@@ -18,7 +18,8 @@ export function HistoryDoseRow({ entry, onPress }: HistoryDoseRowProps) {
   const { colors } = useAppTheme();
   const { dose, status } = entry;
   const time = formatTime(new Date(dose.scheduledAt));
-  const statusLabel = getStatusStyle(status, colors).label;
+  const statusStyle = getStatusStyle(status, colors);
+  const statusLabel = statusStyle.label;
   const notes: string[] = [];
   if (dose.record?.recordedBy.role === 'caregiver') notes.push(`by ${dose.record.recordedBy.name} (caregiver)`);
   if (dose.record && recordedLate(dose.scheduledAt, dose.dueWindowMinutes, dose.record)) notes.push('marked later');
@@ -35,9 +36,10 @@ export function HistoryDoseRow({ entry, onPress }: HistoryDoseRowProps) {
         { borderColor: colors.border },
         pressed && { backgroundColor: colors.primarySoft },
       ]}>
-      <AppText variant="bodyStrong" style={[styles.time, { color: colors.primaryDeep }]}>
+      <AppText variant="label" style={[styles.time, { color: colors.primaryDeep }]}>
         {time}
       </AppText>
+      <View style={[styles.dot, { backgroundColor: statusStyle.accent }]} />
       <View style={styles.details}>
         <AppText variant="bodyStrong">{dose.medicineName}</AppText>
         {dose.strength || dose.doseAmount ? (
@@ -52,7 +54,7 @@ export function HistoryDoseRow({ entry, onPress }: HistoryDoseRowProps) {
           </AppText>
         ) : null}
       </View>
-      <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={colors.textSecondary} />
+      <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={colors.textPlaceholder} />
     </Pressable>
   );
 }
@@ -62,12 +64,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: MIN_TOUCH_TARGET,
+    minHeight: 64,
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   time: {
-    width: 84,
+    width: 70,
+  },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   details: {
     flex: 1,

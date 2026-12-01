@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 
 import {
   AppText,
+  ButtonRow,
   EmptyState,
   GlassButton,
   GlassCard,
@@ -15,6 +16,7 @@ import {
   NoticeBanner,
   Screen,
 } from '@/components/ui';
+import { MedicineIcon } from '@/features/medicines/components/medicine-icon';
 import { medicineFormLabel } from '@/features/medicines/constants';
 import { radius, spacing, useAppTheme } from '@/theme';
 
@@ -125,6 +127,7 @@ export function ReviewMedicinesScreen() {
           return (
             <GlassCard key={candidate.id}>
               <View style={styles.titleRow}>
+                <MedicineIcon form={candidate.form.value ?? 'other'} size={44} />
                 <View style={styles.flex}>
                   <AppText variant="bodyStrong" color={candidate.name.value ? 'text' : 'warning'}>
                     {candidate.name.value ?? 'Name could not be read'}
@@ -148,8 +151,9 @@ export function ReviewMedicinesScreen() {
               ) : null}
 
               {candidate.status === 'pending' ? (
-                <>
+                <ButtonRow>
                   <GlassButton
+                    flex
                     title="Check and add"
                     onPress={() =>
                       router.push({
@@ -162,16 +166,19 @@ export function ReviewMedicinesScreen() {
                     }
                   />
                   <GlassButton
-                    title="Skip this medicine"
-                    variant="ghost"
+                    flex
+                    title="Skip"
+                    accessibilityLabel="Skip this medicine"
+                    variant="outline"
                     loading={busyId === candidate.id}
                     onPress={() => changeStatus(candidate, 'skipped')}
                   />
-                </>
+                </ButtonRow>
               ) : candidate.status === 'added' && candidate.medicineId ? (
                 <GlassButton
                   title="View in my medicines"
-                  variant="secondary"
+                  variant="outline"
+                  size="sm"
                   onPress={() =>
                     router.push({
                       pathname: '/medicine/[id]',
@@ -183,6 +190,8 @@ export function ReviewMedicinesScreen() {
                 <GlassButton
                   title="Undo skip"
                   variant="ghost"
+                  size="sm"
+                  align="start"
                   loading={busyId === candidate.id}
                   onPress={() => changeStatus(candidate, 'pending')}
                 />

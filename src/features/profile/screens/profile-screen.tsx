@@ -11,12 +11,14 @@ import {
   GlassCard,
   GlassHeader,
   GlassModal,
-  InfoRow,
   ICON_SIZE,
+  InfoRow,
   LoadingState,
   NoticeBanner,
   ProgressBar,
   Screen,
+  SettingsList,
+  SettingsRow,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/context/auth-provider';
 import { spacing, useAppTheme } from '@/theme';
@@ -160,36 +162,42 @@ export function ProfileScreen() {
         </AppText>
       </ProfileSection>
 
-      <ProfileSection icon="settings-outline" title="Account settings">
-        <InfoRow icon="id-card-outline" label="Account type" value="Patient" />
+      <ProfileSection icon="settings-outline" title="Settings">
+        <SettingsList>
+          <SettingsRow
+            icon="people-outline"
+            label="Caregivers"
+            description="Who can help with your medicines"
+            onPress={() => router.push('/caregivers')}
+          />
+          <SettingsRow
+            icon="notifications-outline"
+            label="Reminders"
+            description="When and how Carevia reminds you"
+            onPress={() => router.push('/reminders')}
+          />
+          <SettingsRow
+            icon="document-text-outline"
+            label="Prescriptions"
+            description="Your saved prescription photos"
+            onPress={() => router.push('/prescriptions')}
+          />
+          <SettingsRow
+            icon="lock-closed-outline"
+            label="Privacy"
+            description="How your information is handled"
+            onPress={() => setDialog('privacy')}
+          />
+          <SettingsRow icon="log-out-outline" label="Log out" tone="danger" onPress={() => setDialog('logout')} />
+        </SettingsList>
+      </ProfileSection>
+
+      <ProfileSection icon="id-card-outline" title="Account">
+        <InfoRow icon="person-outline" label="Account type" value="Patient" />
         <InfoRow
           icon="shield-checkmark-outline"
           label="Sign-in"
           value={isPreview ? 'Development preview (not a real account)' : 'Carevia account'}
-        />
-        <InfoRow
-          icon="people-outline"
-          label="Caregivers"
-          value="Who can help with your medicines"
-          onPress={() => router.push('/caregivers')}
-        />
-        <InfoRow
-          icon="notifications-outline"
-          label="Reminders"
-          value="When and how Carevia reminds you"
-          onPress={() => router.push('/reminders')}
-        />
-        <InfoRow
-          icon="lock-closed-outline"
-          label="Privacy"
-          value="How your information is handled"
-          onPress={() => setDialog('privacy')}
-        />
-        <GlassButton
-          title="Log out"
-          variant="outline"
-          icon={<Ionicons name="log-out-outline" size={ICON_SIZE.md} color={colors.primary} />}
-          onPress={() => setDialog('logout')}
         />
       </ProfileSection>
 

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, GlassCard, type IconName } from '@/components/ui';
+import { AppText, GlassCard, SectionHeader, type IconName } from '@/components/ui';
 import { FEATURES, type FeatureKey } from '@/config/features';
 import { radius, spacing, useAppTheme } from '@/theme';
 
@@ -42,7 +42,7 @@ export function QuickActions({ onSelect }: QuickActionsProps) {
 
   return (
     <GlassCard>
-      <AppText variant="heading">Quick actions</AppText>
+      <SectionHeader title="Quick actions" />
       <View style={styles.grid}>
         {QUICK_ACTIONS.map((action) => {
           const available = FEATURES[action.key] && action.href !== null;

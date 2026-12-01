@@ -1,8 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, BottomSheet, GlassCard, ICON_SIZE, InfoRow, StatusBadge, type IconName } from '@/components/ui';
+import {
+  AppText,
+  BottomSheet,
+  GlassCard,
+  ICON_SIZE,
+  type IconName,
+  InfoRow,
+  SectionHeader,
+  StatusBadge,
+} from '@/components/ui';
 import { getStatusStyle, radius, spacing, useAppTheme } from '@/theme';
 import { formatTime } from '@/utils/date';
 
@@ -69,7 +79,7 @@ export function DoseTimeline({ schedule, readOnly = false }: DoseTimelineProps) 
 
   return (
     <GlassCard style={styles.card}>
-      <AppText variant="heading">Today&apos;s schedule</AppText>
+      <SectionHeader title="Today's schedule" actionLabel="History" onAction={() => router.navigate('/history')} />
       {groups.map(({ period, items }) => (
         <View key={period.key} style={styles.group}>
           <View style={styles.groupHead}>

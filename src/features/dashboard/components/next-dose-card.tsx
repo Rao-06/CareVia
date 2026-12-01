@@ -19,7 +19,7 @@ export interface NextDoseCardProps {
   readOnly?: boolean;
 }
 
-const HERO_COLORS = ['#075943', '#0B6B52'] as const;
+const HERO_COLORS = ['#064B3B', '#075943', '#0A6B51'] as const;
 
 /**
  * The most prominent card on Home: what to take next, with one-tap actions.

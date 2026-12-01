@@ -133,18 +133,35 @@ export function CaregiverDetailScreen() {
   return (
     <Screen header={header}>
       <GlassCard style={styles.summary}>
-        <Avatar name={link.caregiverName} size={80} />
-        <AppText variant="title" color="primaryDeep" align="center">
-          {link.caregiverName}
-        </AppText>
-        <AppText color="textSecondary" align="center">
-          {[link.relationship, link.caregiverEmail].filter(Boolean).join(' · ')}
-        </AppText>
-        <AppText
-          variant="label"
-          color={link.status === 'active' ? 'success' : link.status === 'pending' ? 'warning' : 'textSecondary'}>
-          {STATUS_LABELS[link.status]}
-        </AppText>
+        <View style={styles.identity}>
+          <Avatar name={link.caregiverName} size={64} />
+          <View style={styles.flex}>
+            <AppText variant="heading" color="primaryDeep" style={styles.name}>
+              {link.caregiverName}
+            </AppText>
+            <AppText variant="caption" color="textSecondary">
+              {[link.relationship, link.caregiverEmail].filter(Boolean).join(' · ')}
+            </AppText>
+            <View
+              style={[
+                styles.statusChip,
+                {
+                  backgroundColor:
+                    link.status === 'active'
+                      ? colors.successSoft
+                      : link.status === 'pending'
+                        ? colors.warningSoft
+                        : colors.surfaceMuted,
+                },
+              ]}>
+              <AppText
+                variant="label"
+                color={link.status === 'active' ? 'success' : link.status === 'pending' ? 'warning' : 'textSecondary'}>
+                {STATUS_LABELS[link.status]}
+              </AppText>
+            </View>
+          </View>
+        </View>
       </GlassCard>
 
       {link.status === 'pending' && link.inviteCode ? (
@@ -236,8 +253,27 @@ export function CaregiverDetailScreen() {
 
 const styles = StyleSheet.create({
   summary: {
+    padding: spacing.xl,
+  },
+  identity: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.xl,
+    gap: spacing.lg,
+  },
+  flex: {
+    flex: 1,
+    gap: 2,
+  },
+  name: {
+    fontSize: 20,
+    lineHeight: 28,
+  },
+  statusChip: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    marginTop: spacing.xs,
   },
   codeBox: {
     alignItems: 'center',

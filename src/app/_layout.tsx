@@ -11,6 +11,7 @@ import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-san
 import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
 import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 
+import { BrandSplash } from '@/components/brand/brand-splash';
 import { AuthProvider, useAuth } from '@/features/auth/context/auth-provider';
 import {
   cancelAllReminders,
@@ -81,10 +82,11 @@ function RootNavigator() {
   const { isSignedIn, restoring } = useAuth();
   useReminderTapNavigation();
 
-  // The splash screen stays up until fonts are ready and a saved sign-in has been checked.
+  // The native splash hides once fonts are ready; while a saved sign-in is
+  // still being checked, Carevia's branded splash (logo, tagline, loader) shows.
   useEffect(() => {
-    if (!restoring) SplashScreen.hideAsync();
-  }, [restoring]);
+    SplashScreen.hideAsync();
+  }, []);
 
   // Signed out (including a fresh start, when preview data is gone): remove
   // every reminder Carevia scheduled, so none refer to data that no longer exists.
@@ -92,7 +94,7 @@ function RootNavigator() {
     if (!isSignedIn && !restoring) cancelAllReminders().catch(() => undefined);
   }, [isSignedIn, restoring]);
 
-  if (restoring) return null;
+  if (restoring) return <BrandSplash />;
 
   return (
     <Stack

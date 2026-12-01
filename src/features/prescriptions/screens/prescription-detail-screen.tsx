@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
@@ -16,7 +16,9 @@ import {
   InfoRow,
   LoadingState,
   NoticeBanner,
+  ProgressBar,
   Screen,
+  SectionHeader,
 } from '@/components/ui';
 import { MedicineCard } from '@/features/medicines/components/medicine-card';
 import { useMedicines } from '@/features/medicines/context/medicines-provider';
@@ -125,7 +127,7 @@ export function PrescriptionDetailScreen() {
             </AppText>
           </View>
         </Pressable>
-        <AppText variant="title" color="primaryDeep">
+        <AppText variant="heading" color="primaryDeep" style={styles.title}>
           {prescriptionTitle(prescription)}
         </AppText>
         <AppText color="textSecondary">{prescriptionDateLine(prescription)}</AppText>
@@ -133,7 +135,7 @@ export function PrescriptionDetailScreen() {
       </GlassCard>
 
       <GlassCard>
-        <AppText variant="heading">Medicines on this prescription</AppText>
+        <SectionHeader title="Medicines on this prescription" />
 
         {prescription.extraction ? (
           <>
@@ -149,6 +151,12 @@ export function PrescriptionDetailScreen() {
                 ? `${progress.total - progress.reviewed} of ${progress.total} found medicines still need your review.`
                 : 'All found medicines have been reviewed.'}
             </AppText>
+            {progress && progress.total > 0 ? (
+              <ProgressBar
+                progress={progress.reviewed / progress.total}
+                accessibilityLabel={`${progress.reviewed} of ${progress.total} found medicines reviewed`}
+              />
+            ) : null}
             <GlassButton title="Review found medicines" onPress={goToReview} />
           </>
         ) : (
@@ -168,6 +176,21 @@ export function PrescriptionDetailScreen() {
               icon={<Ionicons name="sparkles-outline" size={ICON_SIZE.md} color={colors.onPrimary} />}
               onPress={() => read(false)}
             />
+            {readState.kind === 'reading' ? (
+              <View
+                style={[styles.reading, { backgroundColor: colors.primarySoft }]}
+                accessible
+                accessibilityLiveRegion="polite"
+                accessibilityLabel="Reading your prescription. This can take up to a minute.">
+                <ActivityIndicator color={colors.emerald} />
+                <View style={styles.flex}>
+                  <AppText variant="bodyStrong">Reading your prescription…</AppText>
+                  <AppText variant="caption" color="textSecondary">
+                    This can take up to a minute. You will check every medicine before it is added.
+                  </AppText>
+                </View>
+              </View>
+            ) : null}
             {!readerAvailable && __DEV__ ? (
               <GlassButton
                 size="sm"
@@ -241,6 +264,20 @@ export function PrescriptionDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  reading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+  },
+  flex: {
+    flex: 1,
+  },
+  title: {
+    fontSize: 20,
+    lineHeight: 28,
+  },
   photo: {
     width: '100%',
     height: 220,
