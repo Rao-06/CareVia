@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+# Uploaded prescription photos and profile pictures (patient data)
+uploads/
+*.log

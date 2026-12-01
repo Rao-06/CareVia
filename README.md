@@ -1,56 +1,22 @@
-# Welcome to your Expo app 👋
+# Carevia — Your Personal Digital Care Companion
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A patient-facing medication management app: medicines and prescriptions (with AI-assisted reading that the patient always reviews), medication schedules and reminders, taken / skipped / missed tracking, medication history, and caregiver support that the patient controls.
 
-## Get started
+| Folder | What it is |
+|---|---|
+| [`mobile/`](mobile/) | The app — React Native, Expo SDK 58, TypeScript, Expo Router |
+| [`backend/`](backend/) | The API — Node.js, Express, PostgreSQL, JWT sign-in |
 
-1. Install dependencies
+## Getting started
 
-   ```bash
-   npm install
-   ```
+- **Backend:** follow [`backend/README.md`](backend/README.md) to create the database, fill in `backend/.env` and run `npm run dev`.
+- **App:** in `mobile/`, run `npm install`, copy `.env.example` to `.env`, set `EXPO_PUBLIC_API_URL` to your backend's address (or leave it empty to try the on-device preview), then `npx expo start`. A development build is needed for secure sign-in storage (`npx expo run:android`).
 
-2. Start the app
+## Checks
 
-   ```bash
-   npx expo start
-   ```
+- `mobile/`: `npx tsc --noEmit`, `npx expo lint`, `npm test`, `npm run test:contract`
+- `backend/`: `npm run typecheck`, `npm test`
 
-In the output, you'll find options to open the app in a
+See [`mobile/docs/QA.md`](mobile/docs/QA.md) for the QA plan and how each healthcare and privacy rule is enforced.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Secrets (`.env`), uploaded photos and `node_modules` are never committed.
