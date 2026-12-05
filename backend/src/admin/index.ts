@@ -6,6 +6,7 @@ import type { Mailer } from '../email.js';
 import type { Uploads } from '../uploads.js';
 import { ApiError, notFound } from '../http/errors.js';
 import { adminAccountRoutes } from './account-routes.js';
+import { adminAuditRoutes } from './audit-routes.js';
 import { adminAuthRoutes } from './auth-routes.js';
 import { adminCaregiversRoutes } from './caregivers-routes.js';
 import { adminDashboardRoutes } from './dashboard-routes.js';
@@ -40,6 +41,8 @@ export function adminRoutes(config: Config, db: Db, uploads: Uploads, mailer: Ma
   // system page is where an admin sees that the database needs an update.
   router.use('/account', adminAccountRoutes(config, db));
   router.use('/system', adminSystemRoutes(config, db));
+  // The audit log is in db/02-admin.sql, so it works before the plan tables exist.
+  router.use('/audit-log', adminAuditRoutes(db));
   router.use(requireAdminSchema(db));
   router.use('/dashboard', adminDashboardRoutes(db));
   router.use('/users', adminUsersRoutes(db));

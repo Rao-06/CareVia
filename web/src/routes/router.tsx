@@ -14,6 +14,7 @@ import { RouteErrorPage } from '@/pages/errors/route-error-page';
  * Pages load on demand (Module 15): the sign-in page doesn't download the
  * charts, and each page's code arrives when it is first opened.
  */
+const AuditLogPage = lazy(() => import('@/pages/audit/audit-log-page').then((m) => ({ default: m.AuditLogPage })));
 const AnalyticsPage = lazy(() => import('@/pages/analytics/analytics-page').then((m) => ({ default: m.AnalyticsPage })));
 const CaregiversPage = lazy(() => import('@/pages/caregivers/caregivers-page').then((m) => ({ default: m.CaregiversPage })));
 const DashboardPage = lazy(() => import('@/pages/dashboard/dashboard-page').then((m) => ({ default: m.DashboardPage })));
@@ -50,6 +51,7 @@ const BUILT: Record<string, () => React.ReactElement> = {
   '/reports/sales': () => <ReportPage key="sales" kind="sales" />,
   '/reports/caregivers': () => <ReportPage key="caregivers" kind="caregivers" />,
   '/reports/platform': () => <ReportPage key="platform" kind="platform" />,
+  '/audit-log': () => <AuditLogPage />,
   '/settings': () => <SettingsPage />,
 };
 

@@ -751,6 +751,34 @@ try {
     assert.equal((await audit('payment.void')).length, 1);
   });
 
+  await check('audit log: super administrators read it, filtered and paged; nothing medical; plain admins refused', async () => {
+    const range = `from=${daysAgo(1)}&to=${today}&tz=Asia/Karachi`;
+    assert.equal(expect(await plain('GET', `/admin/audit-log?${range}`), 403).error.code, 'admin_forbidden');
+    const all = expect(await sup('GET', `/admin/audit-log?${range}&pageSize=100`), 200);
+    assert.ok(all.total > 0 && all.items.length === Math.min(all.total, 100));
+    assert.equal(all.summary.total, all.total);
+    assert.ok(all.items.every((e: any, i: number, a: any[]) => i === 0 || a[i - 1].at >= e.at), 'newest first');
+    assertNoMedicalData(all.items.map((e: any) => ({ ...e, details: Object.keys(e.details) })));
+    assert.ok(all.admins.some((a: any) => a.email === 'admin@carevia.test'));
+
+    const voids = expect(await sup('GET', `/admin/audit-log?${range}&category=billing`), 200);
+    assert.ok(voids.items.some((e: any) => e.action === 'payment.void' && e.target?.label));
+    assert.ok(voids.items.every((e: any) => /^(subscription|payment|payment_request)\./.test(e.action)));
+    const problems = expect(await sup('GET', `/admin/audit-log?${range}&result=problem`), 200);
+    assert.ok(problems.items.every((e: any) => e.result !== 'success'));
+    assert.equal(problems.total, all.summary.problems);
+    const mine = expect(await sup('GET', `/admin/audit-log?${range}&admin=PLAIN@carevia.test`), 200);
+    assert.ok(mine.total > 0 && mine.items.every((e: any) => e.admin.email === 'plain@carevia.test'));
+    expect(await sup('GET', `/admin/audit-log?${range}&search=${encodeURIComponent("%' OR 1=1 --")}`), 200);
+    expect(await sup('GET', `/admin/audit-log?from=${today}&to=${daysAgo(3)}`), 400);
+
+    const one = expect(await sup('GET', `/admin/audit-log/${all.items[0].id}`), 200);
+    assert.equal(one.id, all.items[0].id);
+    expect(await sup('GET', '/admin/audit-log/99999999'), 404);
+    expect(await sup('GET', '/admin/audit-log/not-a-number'), 404);
+    assert.equal(expect(await sup('GET', `/admin/audit-log?${range}`), 200).total, all.total, 'reading the log adds nothing to it');
+  });
+
   await check('money records can’t be changed or deleted, even directly in the database', async () => {
     await assert.rejects(db.query(`UPDATE subscription_payments SET amount_minor = 1`));
     await assert.rejects(db.query(`DELETE FROM subscription_payments`));
