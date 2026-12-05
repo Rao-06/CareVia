@@ -13,7 +13,11 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const backend = path.resolve(root, '..', 'backend');
-const port = String(4100 + Math.floor(Math.random() * 800));
+// Away from 4100, the port the demo backend usually runs on, so a running copy is never in the way.
+const port = String(4200 + Math.floor(Math.random() * 700));
+// A throwaway administrator in the throwaway database, to give Premium days the way the dashboard does.
+process.env.SEED_ADMIN_EMAIL = 'contract-admin@carevia.test';
+process.env.SEED_ADMIN_PASSWORD = 'contract-test-password-123';
 
 if (!fs.existsSync(path.join(backend, 'node_modules'))) {
   console.error(`Backend packages not found in ${backend}. Run: cd ../backend && npm install`);

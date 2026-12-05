@@ -5,7 +5,6 @@ import { StyleSheet, View } from 'react-native';
 
 import {
   AppText,
-  ButtonRow,
   EmptyState,
   GlassButton,
   GlassHeader,
@@ -21,6 +20,7 @@ import { describeSchedule } from '@/features/schedules/logic/describe-schedule';
 import { spacing, useAppTheme } from '@/theme';
 
 import { MedicineCard } from '../components/medicine-card';
+import { RecentPrescriptions } from '../components/recent-prescriptions';
 import { useMedicines } from '../context/medicines-provider';
 import type { MedicineStatus } from '../types';
 
@@ -184,24 +184,16 @@ export function MedicinesScreen() {
         </View>
       )}
 
-      <ButtonRow>
-        <GlassButton
-          title="Add medicine"
-          flex
-          icon={<Ionicons name="add" size={ICON_SIZE.md} color={colors.onPrimary} />}
-          onPress={openAdd}
-        />
-        <GlassButton
-          title="Prescriptions"
-          variant="secondary"
-          flex
-          icon={<Ionicons name="document-text-outline" size={ICON_SIZE.md} color={colors.primary} />}
-          onPress={openPrescriptions}
-        />
-      </ButtonRow>
+      <GlassButton
+        title="Add medicine"
+        icon={<Ionicons name="add" size={ICON_SIZE.md} color={colors.onPrimary} />}
+        onPress={openAdd}
+      />
       <AppText variant="caption" color="textSecondary" align="center">
         Open a medicine to set its times. Carevia reminds you at those times.
       </AppText>
+
+      <RecentPrescriptions />
     </Screen>
   );
 }

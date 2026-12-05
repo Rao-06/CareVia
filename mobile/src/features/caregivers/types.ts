@@ -1,4 +1,5 @@
-import type { Medicine } from '@/features/medicines/types';
+import type { Medicine, MedicineInput } from '@/features/medicines/types';
+import type { MedicationSchedule } from '@/features/schedules/types';
 import type { PatientProvidedHealthInfo } from '@/features/profile/types';
 import type { DoseAction, ScheduledDose } from '@/types/dose';
 
@@ -45,7 +46,17 @@ export interface CareLink {
 }
 
 export type CareEventType =
-  'invited' | 'accepted' | 'declined' | 'permissions_changed' | 'revoked' | 'cancelled' | 'left' | 'dose_recorded';
+  | 'invited'
+  | 'accepted'
+  | 'declined'
+  | 'permissions_changed'
+  | 'revoked'
+  | 'cancelled'
+  | 'left'
+  | 'dose_recorded'
+  | 'suggested'
+  | 'suggestion_kept'
+  | 'suggestion_removed';
 
 /** Access history the patient can always see: who could do what, and when. */
 export interface CareEvent {
@@ -87,9 +98,47 @@ export interface InvitePreview {
 export interface PatientView {
   link: CareLink;
   medicines: Medicine[] | null;
+  /** The times set for each medicine (with "See my medicines"). */
+  schedules?: MedicationSchedule[] | null;
+  /** The patient's prescriptions (with "See my medicines"). */
+  prescriptions?: SharedPrescription[] | null;
   todayDoses: ScheduledDose[] | null;
+  /** Planned doses from today for 7 days, for reminders on the caregiver's phone (with "See today's doses"). */
+  upcomingDoses?: ScheduledDose[] | null;
   health: PatientProvidedHealthInfo | null;
 }
+
+/** A prescription the patient shares with their caregiver (read-only). */
+export interface SharedPrescription {
+  id: string;
+  /** Server path of the photo, shown with the signed-in token. */
+  imageUri: string;
+  doctorName: string | null;
+  issuedDate: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+/**
+ * A medicine or prescription photo a caregiver sent for the patient. Nothing
+ * is added to the patient's records until the patient keeps it.
+ */
+export interface CareSuggestion {
+  id: string;
+  linkId: string;
+  caregiverName: string;
+  kind: 'medicine' | 'prescription';
+  medicine: MedicineSuggestionInput | null;
+  notes: string | null;
+  /** Server path of the photo (prescription), shown with the signed-in token. */
+  photoUri: string | null;
+  status: 'pending' | 'kept' | 'removed';
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** The medicine details a caregiver suggests (the same fields as adding a medicine). */
+export type MedicineSuggestionInput = MedicineInput;
 
 export class CareError extends Error {
   constructor(message: string) {
@@ -104,12 +153,17 @@ export type CareDataMode = 'development-preview' | 'backend';
  * Caregiver access. With a backend, every one of these checks happens on the
  * server; the app never decides on its own what a caregiver may see.
  */
+/** What the patient may change about a caregiver after inviting them. */
+export type CareDetailsInput = Pick<CareLink, 'caregiverName' | 'relationship'>;
+
 export interface CareService {
   readonly mode: CareDataMode;
   // Patient side
   listForPatient(patient: CareActor): Promise<CareLink[]>;
   createInvite(patient: CareActor, input: InviteInput): Promise<CareLink>;
   updatePermissions(patient: CareActor, linkId: string, permissions: CarePermissions): Promise<CareLink>;
+  /** The patient's own name and relationship for a caregiver. The email cannot change. */
+  updateDetails(patient: CareActor, linkId: string, details: CareDetailsInput): Promise<CareLink>;
   /** Removes an active caregiver, or cancels a pending invitation. */
   revoke(patient: CareActor, linkId: string): Promise<CareLink>;
   listEvents(patient: CareActor, linkId: string): Promise<CareEvent[]>;

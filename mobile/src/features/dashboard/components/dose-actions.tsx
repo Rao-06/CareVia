@@ -44,15 +44,14 @@ export function DoseActions({ dose, status }: DoseActionsProps) {
     const by = dose.record.recordedBy.role === 'caregiver' ? ` by ${dose.record.recordedBy.name} (caregiver)` : '';
     return (
       <View style={styles.recorded}>
-        <AppText variant="caption" color="textSecondary" style={styles.flex}>
+        <AppText variant="caption" color="textSecondary">
           {verb}
           {by} at {formatTime(new Date(dose.record.recordedAt))}
         </AppText>
         <GlassButton
           title="Undo"
           variant="outline"
-          size="sm"
-          icon={<Ionicons name="arrow-undo-outline" size={ICON_SIZE.sm} color={colors.primary} />}
+          icon={<Ionicons name="arrow-undo-outline" size={ICON_SIZE.md} color={colors.primary} />}
           loading={busy === 'undo'}
           onPress={() => run('undo', () => undoDose(dose.id))}
         />
@@ -93,13 +92,8 @@ const styles = StyleSheet.create({
   buttons: {
     gap: spacing.sm,
   },
+  // Same layout as the Taken / Skip buttons: text, then a full-width button.
   recorded: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
     gap: spacing.sm,
-  },
-  flex: {
-    flex: 1,
   },
 });

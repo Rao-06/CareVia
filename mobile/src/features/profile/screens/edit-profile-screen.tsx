@@ -216,27 +216,6 @@ function EditProfileForm({ profile }: { profile: PatientProfile }) {
           onChange={(b) => setValue('bloodGroup', b)}
           hint="Leave empty if you are not sure."
         />
-        <GlassInput
-          label="Known allergies"
-          placeholder="e.g. Penicillin, peanuts"
-          value={values.allergies}
-          onChangeText={(v) => setValue('allergies', v)}
-          onBlur={() => touch('allergies')}
-          error={errors.allergies}
-          multiline
-          maxLength={PROFILE_LIMITS.allergies}
-        />
-        <GlassInput
-          label="Other health notes"
-          placeholder="Anything you want to remember"
-          hint={`Up to ${PROFILE_LIMITS.notes} characters.`}
-          value={values.notes}
-          onChangeText={(v) => setValue('notes', v)}
-          onBlur={() => touch('notes')}
-          error={errors.notes}
-          multiline
-          maxLength={PROFILE_LIMITS.notes}
-        />
       </ProfileSection>
 
       {saveError ? <NoticeBanner tone="danger" title="Not saved" message={saveError} /> : null}

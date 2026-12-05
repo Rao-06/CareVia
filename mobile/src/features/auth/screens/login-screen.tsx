@@ -11,6 +11,7 @@ import { validateLoginForm, type LoginFormValues } from '@/validation/auth';
 import { AuthScreenLayout } from '../components/auth-screen-layout';
 import { PreviewModeNotice } from '../components/preview-mode-notice';
 import { useAuth } from '../context/auth-provider';
+import { AuthError } from '../types';
 import { toAuthErrorMessage } from '../utils/error-message';
 
 const INITIAL: LoginFormValues = { email: '', password: '' };
@@ -33,6 +34,12 @@ export function LoginScreen() {
       });
       // Protected routes move the patient into the app once the session exists.
     } catch (error) {
+      if (error instanceof AuthError && error.code === 'email_not_verified') {
+        // The server emailed a new code: enter it to finish signing in.
+        setSubmitting(false);
+        router.push({ pathname: '/verify-email', params: { email: form.values.email.trim(), sent: '1' } });
+        return;
+      }
       setSubmitError(toAuthErrorMessage(error));
       setSubmitting(false);
     }

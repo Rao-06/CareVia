@@ -22,11 +22,13 @@ import { usePrescriptions } from '@/features/prescriptions/context/prescriptions
 import { ScheduleSummaryCard } from '@/features/schedules/components/schedule-summary-card';
 import { useSchedules } from '@/features/schedules/context/schedules-provider';
 import { spacing, useAppTheme } from '@/theme';
-import { formatLongDate } from '@/utils/date';
+import { formatLongDate, toIsoDate } from '@/utils/date';
 
+import { CourseChip } from '../components/course-chip';
 import { MedicineIcon } from '../components/medicine-icon';
 import { medicineFormLabel } from '../constants';
 import { useMedicines } from '../context/medicines-provider';
+import { medicineCourse } from '../utils/course';
 
 type Dialog = 'none' | 'stop' | 'delete';
 
@@ -84,6 +86,7 @@ export function MedicineDetailScreen() {
   }
 
   const stopped = medicine.status === 'stopped';
+  const course = medicineCourse(medicine, toIsoDate(new Date()));
   const sourcePrescription = medicine.prescriptionId ? getPrescription(medicine.prescriptionId) : undefined;
 
   const run = async (action: () => Promise<void>, failure: string) => {
@@ -126,9 +129,19 @@ export function MedicineDetailScreen() {
             <AppText color="textSecondary">
               {[medicine.strength, medicineFormLabel(medicine.form)].filter(Boolean).join(' · ')}
             </AppText>
+            <View style={styles.chipRow}>
+              <CourseChip course={course} />
+            </View>
           </View>
         </View>
         {stopped ? <NoticeBanner tone="warning" message="Marked as stopped. Kept here for your records." /> : null}
+        {course.phase === 'ended' ? (
+          <NoticeBanner
+            tone="warning"
+            title="The end date has passed"
+            message={`This course ended on ${formatLongDate(medicine.endDate!)}. If you have finished it, mark it as stopped below. Carevia does not stop medicines by itself.`}
+          />
+        ) : null}
       </GlassCard>
 
       <GlassCard>
@@ -157,9 +170,11 @@ export function MedicineDetailScreen() {
       </GlassCard>
 
       <GlassCard>
-        <AppText variant="heading">Details</AppText>
-        <InfoRow icon="help-buoy-outline" label="What it is for" value={medicine.reason} />
-        <InfoRow icon="person-outline" label="Prescribed by" value={medicine.prescribedBy} />
+        <AppText variant="heading">Course</AppText>
+        <AppText variant="caption" color="textSecondary">
+          The dates you entered. Carevia does not change them.
+        </AppText>
+        <InfoRow icon="pulse-outline" label="Status" value={stopped ? 'Stopped' : course.detail ?? course.label} />
         <InfoRow
           icon="calendar-outline"
           label="Start date"
@@ -168,8 +183,15 @@ export function MedicineDetailScreen() {
         <InfoRow
           icon="calendar-clear-outline"
           label="End date"
-          value={medicine.endDate ? formatLongDate(medicine.endDate) : 'Ongoing'}
+          value={medicine.endDate ? formatLongDate(medicine.endDate) : 'No end date (ongoing)'}
         />
+        {course.totalDays ? <InfoRow icon="hourglass-outline" label="Length" value={`${course.totalDays} days`} /> : null}
+      </GlassCard>
+
+      <GlassCard>
+        <AppText variant="heading">Details</AppText>
+        <InfoRow icon="help-buoy-outline" label="What it is for" value={medicine.reason} />
+        <InfoRow icon="person-outline" label="Prescribed by" value={medicine.prescribedBy} />
         <InfoRow icon="create-outline" label="Notes" value={medicine.notes} />
         {medicine.prescriptionId ? (
           <InfoRow
@@ -267,6 +289,9 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  chipRow: {
+    marginTop: spacing.xs,
   },
   name: {
     fontSize: 22,

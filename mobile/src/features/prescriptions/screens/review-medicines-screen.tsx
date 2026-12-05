@@ -24,8 +24,13 @@ import { PhotoViewer } from '../components/photo-viewer';
 import { usePrescriptions } from '../context/prescriptions-provider';
 import type { MedicineCandidate } from '../types';
 import { countFlaggedFields } from '../utils/candidate-review';
+import { describeReviewSummary, reviewSummary } from '../utils/format';
 
-/** Lists the medicines found on a prescription. Each must be checked and confirmed, or skipped. */
+/**
+ * Lists the medicines found on a prescription. Each must be checked and
+ * confirmed ("Check and add"), or removed. Removing only keeps it out of the
+ * patient's medicines; it can be put back. Nothing is added automatically.
+ */
 export function ReviewMedicinesScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -73,6 +78,7 @@ export function ReviewMedicinesScreen() {
   }
 
   const { extraction } = prescription;
+  const summary = reviewSummary(prescription);
 
   const changeStatus = async (candidate: MedicineCandidate, status: 'pending' | 'skipped') => {
     setError(null);
@@ -101,6 +107,13 @@ export function ReviewMedicinesScreen() {
         title="Nothing is added until you confirm it"
         message="Automatic reading can make mistakes. Compare every detail with your paper prescription. Items marked “Please check” were hard to read."
       />
+
+      {summary && extraction.candidates.length > 0 ? (
+        <AppText variant="bodyStrong" accessibilityLiveRegion="polite">
+          {describeReviewSummary(summary)}
+          {summary.toReview === 0 ? '. All found medicines are reviewed.' : ''}
+        </AppText>
+      ) : null}
 
       {extraction.warnings
         .filter(() => extraction.source !== 'sample')
@@ -167,8 +180,8 @@ export function ReviewMedicinesScreen() {
                   />
                   <GlassButton
                     flex
-                    title="Skip"
-                    accessibilityLabel="Skip this medicine"
+                    title="Remove"
+                    accessibilityLabel={`Remove ${candidate.name.value ?? 'this medicine'}: it is not on my prescription or is wrong`}
                     variant="outline"
                     loading={busyId === candidate.id}
                     onPress={() => changeStatus(candidate, 'skipped')}
@@ -188,7 +201,7 @@ export function ReviewMedicinesScreen() {
                 />
               ) : candidate.status === 'skipped' ? (
                 <GlassButton
-                  title="Undo skip"
+                  title="Put it back"
                   variant="ghost"
                   size="sm"
                   align="start"
@@ -227,7 +240,7 @@ function StatusPill({ status }: { status: MedicineCandidate['status'] }) {
     pending: { label: 'To review', fg: colors.warning, bg: colors.warningSoft },
     added: { label: 'Added', fg: colors.success, bg: colors.successSoft },
     skipped: {
-      label: 'Skipped',
+      label: 'Removed',
       fg: colors.textSecondary,
       bg: colors.surfaceMuted,
     },

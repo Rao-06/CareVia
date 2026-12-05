@@ -2,7 +2,7 @@ const fs = require('fs'); const path = require('path');
 const { loadWithDeps: load } = require('./helpers/load-ts.cjs');
 const status = load('src/features/dashboard/logic/dose-status.ts', {});
 const summary = load('src/features/dashboard/logic/daily-summary.ts', { './dose-status': status });
-const sample = load('src/features/dashboard/dev/sample-dashboard-data.ts', {});
+const sample = load('src/features/dashboard/dev/sample-dashboard-data.ts', { '@/utils/date': load('src/utils/date.ts', {}) });
 const assert = require('assert');
 const now = new Date(2026, 10, 28, 12, 0, 0);
 const at = (min) => new Date(now.getTime() + min * 60000).toISOString();

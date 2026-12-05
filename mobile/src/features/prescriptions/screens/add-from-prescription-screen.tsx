@@ -54,7 +54,14 @@ export function AddFromPrescriptionScreen() {
     }
     return medicine;
   };
-  const onSaved = useCallback(() => router.back(), []);
+  // Next: how often and when. The schedule screen shows the prescription's
+  // wording for reference; the patient chooses the times (or taps Cancel to
+  // do it later and return to the review list).
+  const onSaved = useCallback(
+    (medicine: { id: string }) =>
+      router.replace({ pathname: '/medicine/[id]/schedule', params: { id: medicine.id, fromPrescription: '1' } }),
+    [],
+  );
 
   const header = (
     <>

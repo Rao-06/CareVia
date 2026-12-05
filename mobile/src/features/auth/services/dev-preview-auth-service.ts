@@ -47,6 +47,7 @@ function previewSession(email: string, details?: Omit<AuthUser, 'id' | 'email'>)
       email,
       fullName: details?.fullName ?? 'Preview Patient',
       phone: details?.phone ?? '',
+      accountType: details?.accountType ?? 'patient',
     },
   };
 }
@@ -61,7 +62,7 @@ export const devPreviewAuthService: AuthService = {
     return previewSession(key, previewAccounts.get(key));
   },
 
-  async register({ fullName, email, phone }: RegistrationDetails) {
+  async register({ accountType, fullName, email, phone }: RegistrationDetails) {
     await wait(SIMULATED_DELAY_MS);
     simulateFailureIfRequested(email);
     const key = normaliseEmail(email);
@@ -72,15 +73,43 @@ export const devPreviewAuthService: AuthService = {
       fullName: fullName.trim(),
       email: key,
       phone: phone.trim(),
+      accountType,
     };
     previewAccounts.set(key, details);
-    return previewSession(key, details);
+    // No email in preview mode, so no verification code: the account opens straight away.
+    return { session: previewSession(key, details) };
+  },
+
+  async verifyEmail() {
+    await wait(SIMULATED_DELAY_MS);
+    throw new AuthError('unavailable', 'This is a preview: email addresses can only be verified when Carevia’s server is connected.');
+  },
+
+  async checkInvitation() {
+    await wait(SIMULATED_DELAY_MS);
+    throw new AuthError('unavailable', 'This is a preview: invitations work once Carevia’s server is connected.');
+  },
+
+  async registerWithInvitation() {
+    await wait(SIMULATED_DELAY_MS);
+    throw new AuthError('unavailable', 'This is a preview: invitations work once Carevia’s server is connected.');
+  },
+
+  async resendVerificationCode() {
+    await wait(SIMULATED_DELAY_MS);
+    throw new AuthError('unavailable', 'This is a preview: no email is sent until Carevia’s server is connected.');
   },
 
   async requestPasswordReset(email: string) {
     await wait(SIMULATED_DELAY_MS);
     simulateFailureIfRequested(email);
-    // Nothing is sent in preview mode. The real backend will email a reset link.
+    // Nothing is sent in preview mode. The real backend emails a 6-digit code.
+  },
+
+  async confirmPasswordReset() {
+    await wait(SIMULATED_DELAY_MS);
+    // Honest: there is no account on a server to change in preview mode.
+    throw new AuthError('unavailable', 'This is a preview: passwords can only be reset when Carevia’s server is connected.');
   },
 
   async signOut() {
@@ -93,4 +122,8 @@ export const devPreviewAuthService: AuthService = {
   },
 
   async forgetSession() {},
+
+  async refreshUser(session) {
+    return session;
+  },
 };

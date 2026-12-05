@@ -26,6 +26,7 @@ export { LoadingState } from './loading-state';
 export { NoticeBanner, type NoticeBannerProps, type NoticeTone } from './notice-banner';
 export { PasswordInput, type PasswordInputProps } from './password-input';
 export { PressableField, type PressableFieldProps } from './pressable-field';
+export { SelectField, type SelectFieldProps, type SelectOption } from './select-field';
 export { ProgressBar, type ProgressBarProps } from './progress-bar';
 export { Screen, type ScreenProps } from './screen';
 export { SectionHeader, type SectionHeaderProps } from './section-header';

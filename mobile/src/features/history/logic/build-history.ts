@@ -3,19 +3,28 @@ import type { Medicine } from '@/features/medicines/types';
 import { dosesForDay } from '@/features/schedules/logic/generate-doses';
 import type { DoseLogEntry, MedicationSchedule } from '@/features/schedules/types';
 import type { DoseRecord, ScheduledDose } from '@/types/dose';
-import { toIsoDate } from '@/utils/date';
+import { fromIsoDate, toIsoDate } from '@/utils/date';
 
 import type { HistoryCounts, HistoryDay, HistoryEntry, MedicineBreakdown } from '../types';
 
-export interface BuildHistoryInput {
+import { lastDays, rangeDays, type DateRange } from './date-range';
+
+export type BuildHistoryInput = {
   now: Date;
-  /** How many calendar days, counting today. */
-  days: number;
   schedules: MedicationSchedule[];
   /** All of the patient's medicines, active and stopped. */
   medicines: Medicine[];
   log: DoseLogEntry[];
-}
+} & (
+  | {
+      /** How many calendar days, counting today. */
+      days: number;
+    }
+  | {
+      /** Any range of calendar days, both ends included (e.g. "Yesterday" or 1 to 15 December). */
+      range: DateRange;
+    }
+);
 
 const toRecord = (e: DoseLogEntry): DoseRecord => ({
   action: e.action,
@@ -29,7 +38,7 @@ export function periodStart(now: Date, days: number): Date {
 }
 
 /**
- * Every past dose in the period, newest first.
+ * Every past dose in the period (never later than `now`), newest first.
  *
  * 1. Planned doses come from the current schedules of active medicines, using
  *    the same rules as the dashboard (Module 6): nothing before the schedule's
@@ -42,9 +51,12 @@ export function periodStart(now: Date, days: number): Date {
  * nothing was marked. Unrecorded doses of medicines that are stopped now are
  * not shown, because Carevia does not know exactly when they were stopped.
  */
-export function buildHistory({ now, days, schedules, medicines, log }: BuildHistoryInput): HistoryEntry[] {
-  const first = periodStart(now, days);
-  const firstIso = toIsoDate(first);
+export function buildHistory(input: BuildHistoryInput): HistoryEntry[] {
+  const { now, schedules, medicines, log } = input;
+  const range = 'range' in input ? input.range : lastDays(now, input.days);
+  const days = rangeDays(range);
+  const first = fromIsoDate(range.from);
+  const firstIso = range.from;
   const activeById = new Map(medicines.filter((m) => m.status === 'active').map((m) => [m.id, m]));
   const allById = new Map(medicines.map((m) => [m.id, m]));
   const records = new Map(log.map((e) => [e.doseId, toRecord(e)]));
@@ -67,7 +79,7 @@ export function buildHistory({ now, days, schedules, medicines, log }: BuildHist
     if (seen.has(e.doseId)) continue;
     const at = new Date(e.scheduledAt);
     const isoDay = toIsoDate(at);
-    if (isoDay < firstIso || at.getTime() > now.getTime()) continue;
+    if (isoDay < firstIso || isoDay > range.to || at.getTime() > now.getTime()) continue;
     const medicine = allById.get(e.medicineId);
     const dose: ScheduledDose = {
       id: e.doseId,

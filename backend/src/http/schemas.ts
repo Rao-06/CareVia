@@ -36,6 +36,8 @@ export const registerBody = z.object({
   phone: text(20),
   password,
   timeZone,
+  /** 'caregiver': this account helps someone else with their medicines. */
+  accountType: z.enum(['patient', 'caregiver']).default('patient'),
 });
 
 export const loginBody = z.object({ email, password: z.string().min(1).max(128), timeZone });
@@ -154,6 +156,12 @@ export const inviteBody = z.object({
   caregiverEmail: email,
   relationship: optionalText(40),
   permissions: carePermissions,
+});
+
+/** The patient's own labels for a caregiver. The email is fixed: the invitation is bound to it. */
+export const careDetailsBody = z.object({
+  caregiverName: text(80).min(2),
+  relationship: optionalText(40),
 });
 
 export const codeBody = z.object({ code: z.string().max(20) });

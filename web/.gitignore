@@ -1,0 +1,12 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local settings: never commit
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log

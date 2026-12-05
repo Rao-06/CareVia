@@ -30,6 +30,9 @@ export async function pickPrescriptionPhoto(source: PhotoSource): Promise<PickPh
       mediaTypes: ['images'],
       // Keep the whole page: cropping can cut off part of a prescription.
       allowsEditing: false,
+      // Handwriting needs a sharp photo: at 0.6 a 13 MP page became ~0.5 MB and thin
+      // pen strokes smudged, so names were misread. 0.85 stays well under the
+      // server's 8 MB upload limit.
       quality: 0.85,
     };
     const result =

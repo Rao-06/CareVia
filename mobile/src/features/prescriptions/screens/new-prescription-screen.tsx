@@ -19,6 +19,7 @@ import {
   Screen,
 } from '@/components/ui';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
+import { ApiError } from '@/services/api';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 import { usePrescriptions } from '../context/prescriptions-provider';
@@ -57,7 +58,9 @@ export function NewPrescriptionScreen() {
     if (savedId)
       router.replace({
         pathname: '/prescription/[id]',
-        params: { id: savedId },
+        // justAdded: the details screen confirms the save and, on Premium,
+        // asks whether to read the medicines from the photo.
+        params: { id: savedId, justAdded: '1' },
       });
   }, [savedId]);
 
@@ -85,8 +88,13 @@ export function NewPrescriptionScreen() {
         notes: notes.trim() || null,
       });
       setSavedId(prescription.id);
-    } catch {
-      setSaveError('The prescription could not be saved. Please try again.');
+    } catch (error) {
+      // Say why when the server told us (e.g. the photo is too large); otherwise a general message.
+      setSaveError(
+        error instanceof ApiError && error.status > 0
+          ? `The prescription could not be saved. ${error.message}`
+          : 'The prescription could not be saved. Please check your connection and try again.',
+      );
       setSaving(false);
     }
   };

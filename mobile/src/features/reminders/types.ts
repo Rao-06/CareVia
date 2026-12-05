@@ -9,6 +9,17 @@ export interface ReminderSettings {
   /** Send a second reminder if a dose is still not marked after `followUpMinutes`. */
   followUpEnabled: boolean;
   followUpMinutes: number;
+  /**
+   * Premium, off by default: a dose reminder also opens Carevia's simulated
+   * call screen (a demo inside the app, never a real phone call).
+   */
+  demoCallEnabled: boolean;
+  /**
+   * Off by default: reminders sound like an alarm instead of a notification.
+   * They play at the phone's alarm volume (so they are heard when the ringer is
+   * on silent), vibrate longer, and stay until answered (Taken, Skip, or a tap).
+   */
+  alarmSound: boolean;
 }
 
 export type ReminderKind = 'dose' | 'follow-up';
@@ -23,6 +34,10 @@ export interface PlannedReminder {
   doseIds: string[];
   title: string;
   body: string;
+  /** When the doses are planned (ISO). The same as fireAt for a first reminder. */
+  doseTime: string;
+  /** Open the simulated call screen for this reminder (Premium demo call, first reminders only). */
+  call: boolean;
 }
 
 export type NotificationPermission =

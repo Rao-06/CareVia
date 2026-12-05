@@ -196,6 +196,19 @@ export const devPreviewCareService: CareService = {
     return link;
   },
 
+  async updateDetails(patient, linkId, details) {
+    await wait(SIMULATED_DELAY_MS);
+    const link = ownLinkOrThrow(patient, linkId);
+    if (link.status !== 'pending' && link.status !== 'active') {
+      throw new CareError('This caregiver no longer has access, so their details cannot be changed.');
+    }
+    const caregiverName = details.caregiverName.trim();
+    if (caregiverName.length < 2 || caregiverName.length > 80) throw new CareError('Please enter their name.');
+    const relationship = details.relationship?.trim().slice(0, 40) || null;
+    // Not an access change, so not written to the access history (as on the server).
+    return save({ ...link, caregiverName, relationship, updatedAt: new Date().toISOString() });
+  },
+
   async updatePermissions(patient, linkId, permissions) {
     await wait(SIMULATED_DELAY_MS);
     const link = ownLinkOrThrow(patient, linkId);

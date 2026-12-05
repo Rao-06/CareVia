@@ -41,13 +41,16 @@ const mod = (p) => load(resolve(p, root));
   assert.strictEqual(api.resolveApiUri('file:///local.jpg'), 'file:///local.jpg');
 
   // Auth: register, error mapping, restore, sign out
-  const reg = await authService.register({ fullName: 'Ayesha Khan', email: 'ayesha@example.com', phone: '03001234567', password: 'Passw0rd!x' });
+  // This test server has no email service, so sign-up opens the account straight away (no code).
+  const reg = (await authService.register({ fullName: 'Ayesha Khan', email: 'ayesha@example.com', phone: '03001234567', password: 'Passw0rd!x' })).session;
   assert.strictEqual(reg.mode, 'backend');
   assert.ok(reg.accessToken && secure.get('carevia.session-token') === reg.accessToken, 'token saved in secure store');
   assert.ok(![...secure.values()].some((v) => v.includes('Passw0rd')), 'password never stored');
   await assert.rejects(authService.register({ fullName: 'X Y', email: 'ayesha@example.com', phone: '', password: 'Passw0rd!x' }), (e) => e instanceof AuthError && e.code === 'email_in_use');
   await assert.rejects(authService.signIn({ email: 'ayesha@example.com', password: 'nope-nope' }), (e) => e instanceof AuthError && e.code === 'invalid_credentials');
   await assert.rejects(authService.requestPasswordReset('ayesha@example.com'), (e) => e instanceof AuthError && e.code === 'unavailable' && /not available yet/.test(e.message));
+  // A wrong reset code is refused with a clear message (this test server has no email, so no code was sent).
+  await assert.rejects(authService.confirmPasswordReset({ email: 'ayesha@example.com', code: '123456', newPassword: 'Passw0rd!new' }), (e) => e instanceof AuthError && e.code === 'invalid_code');
   api.setAccessToken(null);
   const restored = await authService.restoreSession();
   assert.strictEqual(restored.user.email, 'ayesha@example.com');
@@ -92,19 +95,80 @@ const mod = (p) => load(resolve(p, root));
   assert.strictEqual((await doseLogService.list(patient.userId)).length, 0);
   assert.strictEqual((await prescriptionService.list(patient.userId)).length, 0);
 
+  // Plans: Basic by default; the server refuses AI reading on Basic; Premium only from an administrator
+  const { planService } = mod('@/features/plan/services');
+  const { PLAN_FEATURES } = mod('@/features/plan/types');
+  assert.strictEqual(planService.mode, 'backend');
+  assert.strictEqual(planService.setDemoPlan, undefined, 'no way to change the plan from the app');
+  const overview = await planService.get(patient.userId);
+  assert.deepStrictEqual(overview.plans.map((p) => [p.code, p.price]), [['basic', null], ['premium', null]], 'both plans, no price set yet');
+  assert.ok(overview.plans[1].features.some((f) => f.key === 'ocr'));
+  assert.ok(overview.plans[1].features.some((f) => f.key === 'calling'), 'the demo call is listed as a built Premium feature');
+  let plan = overview.plan;
+  assert.deepStrictEqual([plan.code, plan.name, plan.subscription.status, plan.subscription.periodEnd], ['basic', 'Basic', 'none', null]);
+  assert.deepStrictEqual(plan.features, PLAN_FEATURES.basic, 'app and server agree on Basic features');
+  // Paying for Premium: the server's accounts, and no request yet. (Sending one is covered by the backend tests:
+  // the upload uses React Native's file form, which Node cannot send.)
+  const payment = await planService.getPayment(patient.userId);
+  assert.deepStrictEqual(payment.accounts.map((x) => [x.method, x.provider, x.accountNumber]), [
+    ['bank_transfer', 'Meezan Bank', '98110107090428'],
+    ['easypaisa', 'Easypaisa', '+923177953504'],
+  ]);
+  assert.strictEqual(payment.latestRequest, null);
+  // Report email: this test server has no Brevo key, so the app uses the labelled demo instead of claiming to send.
+  const { serverReportEmail } = mod('@/features/reports/services/report-email-service');
+  assert.strictEqual(await serverReportEmail.available(), false);
+  // Reminder emails: off by default, and not offered without email on the server.
+  const { emailReminders } = mod('@/features/reminders/services/email-reminders');
+  assert.deepStrictEqual(await emailReminders.load(), { doseReminders: false, available: false, email: 'ayesha@example.com' });
+  await assert.rejects(emailReminders.save(true), (e) => e.status === 503);
+  const BASE = process.env.EXPO_PUBLIC_API_URL;
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+  const form = new FormData();
+  form.append('photo', new Blob([png], { type: 'image/png' }), 'rx.png');
+  const rx = await (await fetch(`${BASE}prescriptions`, { method: 'POST', headers: { authorization: `Bearer ${api.getAccessToken()}` }, body: form })).json();
+  const refused = await prescriptionReader.read({ id: rx.id, imageUri: rx.imageUri });
+  assert.strictEqual(refused.status, 'premium_required');
+  assert.match(refused.message, /Premium/);
+  // An administrator gives 30 complimentary days (the dashboard's "Give Premium days").
+  const login = await fetch(`${BASE}admin/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-carevia-admin': '1' },
+    body: JSON.stringify({ email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD }),
+  });
+  assert.strictEqual(login.status, 200);
+  const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const extend = await fetch(`${BASE}admin/subscriptions/${patient.userId}/extend`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/json', 'x-carevia-admin': '1' },
+    body: JSON.stringify({ days: 30, payment: null, note: 'Contract test: complimentary days' }),
+  });
+  assert.strictEqual(extend.status, 200, await extend.clone().text());
+  plan = (await planService.get(patient.userId)).plan;
+  assert.deepStrictEqual([plan.code, plan.subscription.status], ['premium', 'active']);
+  assert.ok(Date.parse(plan.subscription.periodEnd) > Date.now() + 29 * 86_400_000);
+  assert.deepStrictEqual(plan.features, PLAN_FEATURES.premium, 'app and server agree on Premium features');
+  // Premium passes the plan check; this test server has no AI key, so reading is honestly "unavailable".
+  assert.strictEqual((await prescriptionReader.read({ id: rx.id, imageUri: rx.imageUri })).status, 'unavailable');
+  await prescriptionService.remove(patient.userId, rx.id);
+
   // Caregivers: invite as patient, accept as caregiver, server-side rules as CareError
   const link = await careService.createInvite(patient, { caregiverName: 'Ali', caregiverEmail: 'ali@example.com', relationship: 'Friend', permissions: { viewMedicines: true, viewTodayDoses: true, recordDoses: false, viewHealthInfo: false } });
   assert.strictEqual(link.status, 'pending');
   await assert.rejects(careService.createInvite(patient, { caregiverName: 'Ali', caregiverEmail: 'ali@example.com', relationship: null, permissions: link.permissions }), (e) => e instanceof CareError && /already invited/.test(e.message));
+  // Module 10: the patient corrects the name and relationship (the email is fixed)
+  const renamed = await careService.updateDetails(patient, link.id, { caregiverName: 'Ali Raza', relationship: 'Family member', caregiverEmail: 'evil@example.com' });
+  assert.deepStrictEqual([renamed.caregiverName, renamed.relationship, renamed.caregiverEmail], ['Ali Raza', 'Family member', 'ali@example.com']);
   await authService.signOut(reg);
   assert.strictEqual(secure.size, 0, 'sign-out clears the secure store');
   assert.strictEqual(await authService.restoreSession(), null);
 
-  const ali = await authService.register({ fullName: 'Ali Khan', email: 'ali@example.com', phone: '', password: 'Passw0rd!y' });
+  const ali = (await authService.register({ fullName: 'Ali Khan', email: 'ali@example.com', phone: '', password: 'Passw0rd!y' })).session;
   const helper = { userId: ali.user.id, name: ali.user.fullName, email: ali.user.email };
   const preview = await careService.previewInvite(helper, link.inviteCode.toLowerCase());
   assert.strictEqual(preview.patientName, 'Ayesha Khan');
   await careService.acceptInvite(helper, link.inviteCode);
+  await assert.rejects(careService.updateDetails(helper, link.id, { caregiverName: 'Boss', relationship: null }), (e) => e instanceof CareError, 'a caregiver cannot rename themselves');
   const view = await careService.getPatientView(helper, link.id, new Date());
   assert.strictEqual(view.medicines.length, 1);
   assert.strictEqual(view.health, null);

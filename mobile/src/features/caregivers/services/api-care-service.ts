@@ -32,6 +32,8 @@ export const apiCareService: CareService = {
   createInvite: (_patient, input) => call<CareLink>('POST', '/care/links', input),
   updatePermissions: (_patient, linkId, permissions) =>
     call<CareLink>('PUT', `/care/links/${id(linkId)}/permissions`, permissions),
+  updateDetails: (_patient, linkId, details) =>
+    call<CareLink>('PUT', `/care/links/${id(linkId)}/details`, details),
   revoke: (_patient, linkId) => call<CareLink>('POST', `/care/links/${id(linkId)}/revoke`),
   listEvents: (_patient, linkId) => call<CareEvent[]>('GET', `/care/links/${id(linkId)}/events`),
 

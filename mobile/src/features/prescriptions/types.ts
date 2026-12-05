@@ -87,6 +87,8 @@ export interface PrescriptionService {
 export type ReadResult =
   | { status: 'ok'; extraction: PrescriptionExtraction }
   | { status: 'unavailable'; message: string }
+  /** The account is on Basic: the server refused AI reading (403 premium_required). */
+  | { status: 'premium_required'; message: string }
   | { status: 'failed'; message: string };
 
 /**

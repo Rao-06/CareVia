@@ -14,6 +14,8 @@ import {
   NoticeBanner,
   Screen,
 } from '@/components/ui';
+import { useAuth } from '@/features/auth/context/auth-provider';
+import { isCaregiverAccount } from '@/features/auth/types';
 import { spacing, useAppTheme } from '@/theme';
 
 import { INVITE_CODE_LENGTH } from '../constants';
@@ -25,7 +27,8 @@ import { allowedLabels, formatDateTime } from '../utils/format';
 /** Caregiver side: enter a code, see exactly what access is offered, then accept or decline. */
 export function JoinCareScreen() {
   const { colors } = useAppTheme();
-  const { actor, acceptInvite, declineInvite } = useCare();
+  const { actor, acceptInvite, declineInvite, peopleICareFor } = useCare();
+  const alreadyHelping = isCaregiverAccount(useAuth().session?.user) && peopleICareFor.length > 0;
   const [code, setCode] = useState('');
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [busy, setBusy] = useState<'check' | 'accept' | 'decline' | null>(null);
@@ -91,7 +94,15 @@ export function JoinCareScreen() {
           left={<IconButton icon="arrow-back" accessibilityLabel="Go back" onPress={() => router.back()} />}
         />
       }>
-      {declined ? (
+      {alreadyHelping ? (
+        <GlassCard>
+          <NoticeBanner
+            tone="info"
+            message={`A caregiver account helps one person, and you already help ${peopleICareFor[0]!.patientName}. To help someone else, stop helping first.`}
+          />
+          <GlassButton title="Back" onPress={() => router.back()} />
+        </GlassCard>
+      ) : declined ? (
         <GlassCard>
           <NoticeBanner
             tone="success"

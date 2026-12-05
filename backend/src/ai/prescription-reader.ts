@@ -18,7 +18,8 @@ import type { ImageType } from '../uploads.js';
  * - Nothing is added to the patient's medicines here. The app shows every
  *   result for the patient to review, correct and confirm first.
  *
- * The API key lives only on the server (ANTHROPIC_API_KEY). Photos and results
+ * The same rules apply to the Gemini reader (gemini-reader.ts), which uses
+ * this prompt and output shape. The API key lives only on the server (ANTHROPIC_API_KEY). Photos and results
  * are never logged.
  */
 
@@ -48,16 +49,18 @@ export interface Extraction {
 export type ReaderResult = { status: 'ok'; extraction: Extraction } | { status: 'failed'; message: string };
 
 export interface PrescriptionReader {
+  /** Shown in the server log and the admin dashboard, e.g. "Claude" or "Gemini". */
+  readonly provider: string;
   read(image: Buffer, type: ImageType): Promise<ReaderResult>;
 }
 
 const MODEL = 'claude-opus-5-5';
 /** The API accepts images up to 5 MB once base64-encoded; base64 adds a third. */
-const MAX_IMAGE_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4) - 1024;
+export const MAX_IMAGE_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4) - 1024;
 
 const confidence = z.enum(['high', 'low', 'unreadable']);
 const textField = z.object({ value: z.string().nullable(), confidence });
-const OutputSchema = z.object({
+export const OutputSchema = z.object({
   isPrescription: z.boolean(),
   doctorName: textField,
   issuedDate: textField,
@@ -72,9 +75,9 @@ const OutputSchema = z.object({
   ),
   warnings: z.array(z.string()),
 });
-type Output = z.infer<typeof OutputSchema>;
+export type Output = z.infer<typeof OutputSchema>;
 
-const SYSTEM_PROMPT = `You transcribe medical prescriptions from photos for Carevia, a medication-tracking app for patients, many of them elderly. The patient will review and correct everything you return before any medicine is added, so accuracy and honesty about uncertainty matter more than completeness.
+export const SYSTEM_PROMPT = `You transcribe medical prescriptions from photos for Carevia, a medication-tracking app for patients, many of them elderly. The patient will review and correct everything you return before any medicine is added, so accuracy and honesty about uncertainty matter more than completeness.
 
 Transcribe only what is visibly written on the prescription. Never guess, complete, correct or suggest a medicine name, strength, amount or instruction, and never add dosage information that is not written. If a value is not written or cannot be read, set it to null with confidence "unreadable". Use "high" only when the text is clearly legible and unambiguous; use "low" whenever handwriting, abbreviations, blur or cropping leave any doubt.
 
@@ -135,12 +138,13 @@ export function toExtraction(output: Output, now = new Date()): Extraction {
   };
 }
 
-const FAILED = 'The photo could not be read automatically. You can add the medicines yourself while looking at it.';
+export const FAILED = 'The photo could not be read automatically. You can add the medicines yourself while looking at it.';
 
 export function createClaudeReader(apiKey: string): PrescriptionReader {
   const client = new Anthropic({ apiKey, timeout: 120_000, maxRetries: 2 });
 
   return {
+    provider: 'Claude',
     async read(image, type) {
       if (image.length > MAX_IMAGE_BYTES) {
         return { status: 'failed', message: 'This photo is too large to read automatically. Please take it again, or add the medicines yourself.' };

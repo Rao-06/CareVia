@@ -13,6 +13,8 @@ export interface PlanInput {
   medicinesById: Map<string, Medicine>;
   records: Map<string, DoseRecord>;
   settings: ReminderSettings;
+  /** Whether this account may use call reminders (Premium). Defaults to false. */
+  callsAllowed?: boolean;
 }
 
 function describeDose(d: ScheduledDose): string {
@@ -57,10 +59,21 @@ function followUpText(doses: ScheduledDose[], time: string, settings: ReminderSe
  * - Only reminders in the future, for the next REMINDER_WINDOW_DAYS days,
  *   capped at MAX_SCHEDULED_REMINDERS (earliest first).
  *
+ * - Premium demo call: when allowed and turned on, a first reminder is marked
+ *   to open the simulated call screen. Follow-ups never ring.
+ *
  * A reminder never changes a dose's status: only the patient's own record does.
  */
-export function planReminders({ now, schedules, medicinesById, records, settings }: PlanInput): PlannedReminder[] {
+export function planReminders({
+  now,
+  schedules,
+  medicinesById,
+  records,
+  settings,
+  callsAllowed = false,
+}: PlanInput): PlannedReminder[] {
   if (!settings.enabled) return [];
+  const call = callsAllowed && settings.demoCallEnabled;
 
   const doses: ScheduledDose[] = [];
   for (let offset = 0; offset <= REMINDER_WINDOW_DAYS; offset++) {
@@ -90,6 +103,8 @@ export function planReminders({ now, schedules, medicinesById, records, settings
         kind: 'dose',
         fireAt: at,
         doseIds,
+        doseTime: scheduledAt,
+        call,
         ...doseText(group, time, settings),
       });
     }
@@ -103,6 +118,8 @@ export function planReminders({ now, schedules, medicinesById, records, settings
           kind: 'follow-up',
           fireAt: followAt,
           doseIds: stillDue.map((d) => d.id),
+          doseTime: scheduledAt,
+          call: false,
           ...followUpText(stillDue, time, settings),
         });
       }

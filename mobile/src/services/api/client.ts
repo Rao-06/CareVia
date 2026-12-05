@@ -82,29 +82,31 @@ export async function apiRequest<T>(
   if (auth && accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const timeZone = deviceTimeZone();
   if (timeZone) headers['X-Time-Zone'] = timeZone;
-  let body: string | FormData | undefined;
+  let body: string | undefined;
   if (json !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(json);
-  } else if (form) {
-    body = form; // fetch sets the multipart boundary itself
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl()}${path}`, {
-      method,
-      headers,
-      body,
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(0, 'network', NETWORK_MESSAGE);
-  } finally {
-    clearTimeout(timer);
+  let response: { status: number; ok: boolean; text: () => Promise<string> };
+  if (form) {
+    response = await sendForm(method, `${baseUrl()}${path}`, headers, form, timeoutMs);
+  } else {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      response = await fetch(`${baseUrl()}${path}`, {
+        method,
+        headers,
+        body,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(0, 'network', NETWORK_MESSAGE);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   if (response.status === 204) return undefined as T;
@@ -126,6 +128,36 @@ export async function apiRequest<T>(
     );
   }
   return data as T;
+}
+
+/**
+ * Sends a multipart form with React Native's XMLHttpRequest, which sets the
+ * boundary itself and uploads `{ uri, name, type }` photo parts straight from
+ * the phone's storage. Expo's `fetch` (the default since SDK 52) cannot send
+ * those parts: it fails before anything leaves the phone.
+ */
+function sendForm(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  form: FormData,
+  timeoutMs: number,
+): Promise<{ status: number; ok: boolean; text: () => Promise<string> }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.timeout = timeoutMs;
+    xhr.onload = () => {
+      const text = String(xhr.responseText ?? '');
+      resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, text: async () => text });
+    };
+    const failed = () => reject(new ApiError(0, 'network', NETWORK_MESSAGE));
+    xhr.onerror = failed;
+    xhr.ontimeout = failed;
+    xhr.onabort = failed;
+    xhr.send(form);
+  });
 }
 
 /** A photo from the phone, ready to be sent as the multipart field `photo`. */
