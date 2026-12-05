@@ -3,9 +3,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, ICON_SIZE } from '@/components/ui';
 import { radius, shadows, spacing, useAppTheme } from '@/theme';
+import { toIsoDate } from '@/utils/date';
 
 import { medicineFormLabel } from '../constants';
 import type { Medicine } from '../types';
+import { medicineCourse } from '../utils/course';
+
+import { CourseChip } from './course-chip';
 
 import { MedicineIcon } from './medicine-icon';
 
@@ -16,16 +20,23 @@ export interface MedicineCardProps {
   scheduleLine?: string;
 }
 
-/** One medicine in the list: type icon, name, strength and form, amount per dose. */
+/**
+ * One medicine in the list: type icon, name, strength and form, amount per
+ * dose, its schedule, and where it is in its course when that matters
+ * (stopped, not started yet, "Day 3 of 7", or ended).
+ */
 export function MedicineCard({ medicine, onPress, scheduleLine }: MedicineCardProps) {
   const { colors } = useAppTheme();
   const stopped = medicine.status === 'stopped';
   const subtitle = [medicine.strength, medicineFormLabel(medicine.form)].filter(Boolean).join(' · ');
+  const course = medicineCourse(medicine, toIsoDate(new Date()));
+  // "Ongoing" is the usual case: no chip for it, to keep the list calm.
+  const showCourse = course.phase !== 'ongoing';
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${medicine.name}, ${subtitle}${stopped ? ', stopped' : ''}${scheduleLine && !stopped ? `, ${scheduleLine}` : ''}`}
+      accessibilityLabel={`${medicine.name}, ${subtitle}${showCourse ? `, ${course.label}` : ''}${scheduleLine && !stopped ? `, ${scheduleLine}` : ''}`}
       accessibilityHint="Opens the medicine details"
       onPress={onPress}
       style={({ pressed }) => [
@@ -45,13 +56,12 @@ export function MedicineCard({ medicine, onPress, scheduleLine }: MedicineCardPr
         <AppText variant="caption" color="textSecondary" numberOfLines={2}>
           {[subtitle, medicine.doseAmount ? `${medicine.doseAmount} per dose` : null].filter(Boolean).join(' · ')}
         </AppText>
-        {stopped ? (
-          <View style={[styles.chip, { backgroundColor: colors.surfaceMuted }]}>
-            <AppText variant="label" color="textSecondary" style={styles.chipText}>
-              Stopped
-            </AppText>
+        {showCourse ? (
+          <View style={styles.courseChip}>
+            <CourseChip course={course} />
           </View>
-        ) : scheduleLine ? (
+        ) : null}
+        {!stopped && scheduleLine ? (
           <View style={[styles.chip, { backgroundColor: colors.primarySoft }]}>
             <Ionicons name="alarm-outline" size={14} color={colors.primary} />
             <AppText variant="label" color="primary" numberOfLines={1} style={styles.chipText}>
@@ -78,6 +88,9 @@ const styles = StyleSheet.create({
   text: {
     flex: 1,
     gap: 4,
+  },
+  courseChip: {
+    marginTop: 2,
   },
   chip: {
     flexDirection: 'row',

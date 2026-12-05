@@ -6,10 +6,12 @@ import { Share, StyleSheet, View } from 'react-native';
 import {
   AppText,
   Avatar,
+  ChipGroup,
   EmptyState,
   GlassButton,
   GlassCard,
   GlassHeader,
+  GlassInput,
   GlassModal,
   ICON_SIZE,
   IconButton,
@@ -19,9 +21,10 @@ import {
   Screen,
 } from '@/components/ui';
 import { fontFamily, radius, spacing, useAppTheme } from '@/theme';
+import { validateCaregiverDetails, type CaregiverDetailsValues } from '@/validation/caregiver';
 
 import { PermissionSwitches } from '../components/permission-switches';
-import { STATUS_LABELS } from '../constants';
+import { RELATIONSHIP_OPTIONS, STATUS_LABELS } from '../constants';
 import { toCareErrorMessage, useCare } from '../context/care-provider';
 import { careService } from '../services';
 import type { CareEvent, CarePermissions } from '../types';
@@ -31,7 +34,7 @@ import { formatDateTime, formatInviteCode, inviteShareMessage } from '../utils/f
 export function CaregiverDetailScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, myCaregivers, actor, updatePermissions, revoke } = useCare();
+  const { state, myCaregivers, actor, updatePermissions, updateDetails, revoke } = useCare();
   const link = myCaregivers.find((l) => l.id === id);
 
   const [draft, setDraft] = useState<CarePermissions | null>(null);
@@ -41,6 +44,9 @@ export function CaregiverDetailScreen() {
     text: string;
   } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Editing the name and relationship (null = the editor is closed).
+  const [details, setDetails] = useState<CaregiverDetailsValues | null>(null);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
   const [history, setHistory] = useState<CareEvent[] | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
 
@@ -123,6 +129,22 @@ export function CaregiverDetailScreen() {
     }
   };
 
+  const detailsErrors = details ? validateCaregiverDetails(details) : {};
+  const saveDetails = async () => {
+    if (!details || Object.keys(detailsErrors).length > 0) return;
+    setSaving(true);
+    setDetailsError(null);
+    try {
+      await updateDetails(link.id, { caregiverName: details.caregiverName.trim(), relationship: details.relationship });
+      setDetails(null);
+      setMessage({ tone: 'success', text: 'Details saved.' });
+    } catch (error) {
+      setDetailsError(toCareErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const share = () => {
     if (!link.inviteCode || !actor) return;
     Share.share({
@@ -162,6 +184,19 @@ export function CaregiverDetailScreen() {
             </View>
           </View>
         </View>
+        {editable ? (
+          <GlassButton
+            size="sm"
+            align="start"
+            variant="outline"
+            title="Edit name or relationship"
+            icon={<Ionicons name="create-outline" size={ICON_SIZE.sm} color={colors.primary} />}
+            onPress={() => {
+              setDetailsError(null);
+              setDetails({ caregiverName: link.caregiverName, relationship: link.relationship });
+            }}
+          />
+        ) : null}
       </GlassCard>
 
       {link.status === 'pending' && link.inviteCode ? (
@@ -227,6 +262,45 @@ export function CaregiverDetailScreen() {
           ))
         )}
       </GlassCard>
+
+      <GlassModal
+        visible={details !== null}
+        title="Edit caregiver details"
+        closeLabel="Cancel"
+        onClose={() => !saving && setDetails(null)}
+        actions={
+          <GlassButton
+            title="Save details"
+            loading={saving}
+            disabled={Object.keys(detailsErrors).length > 0}
+            onPress={saveDetails}
+          />
+        }>
+        {details ? (
+          <>
+            <GlassInput
+              label="Their name"
+              value={details.caregiverName}
+              onChangeText={(caregiverName) => setDetails({ ...details, caregiverName })}
+              maxLength={80}
+              autoCapitalize="words"
+              error={detailsErrors.caregiverName}
+            />
+            <ChipGroup
+              label="Relationship (optional)"
+              options={RELATIONSHIP_OPTIONS}
+              value={RELATIONSHIP_OPTIONS.find((o) => o.value === details.relationship)?.value ?? null}
+              onChange={(relationship) => setDetails({ ...details, relationship })}
+            />
+            <InfoRow icon="mail-outline" label="Email" value={link.caregiverEmail} />
+            <AppText variant="caption" color="textSecondary">
+              The email cannot be changed, because the invitation only works for it. To use another email,{' '}
+              {link.status === 'pending' ? 'cancel this invitation' : 'remove their access'} and send a new one.
+            </AppText>
+            {detailsError ? <NoticeBanner tone="danger" message={detailsError} /> : null}
+          </>
+        ) : null}
+      </GlassModal>
 
       <GlassModal
         visible={confirmRemove}

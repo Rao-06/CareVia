@@ -15,8 +15,8 @@ export const DEFAULT_CARE_PERMISSIONS: CarePermissions = {
 
 export const PERMISSION_INFO: Record<CarePermissionKey, { label: string; description: string }> = {
   viewMedicines: {
-    label: 'See my medicines',
-    description: 'Names, strengths and instructions from my medicine list. They cannot change them.',
+    label: 'See my medicines and prescriptions',
+    description: 'My medicine list with the times I take them, and my prescriptions. They cannot change them.',
   },
   viewTodayDoses: {
     label: "See today's doses",

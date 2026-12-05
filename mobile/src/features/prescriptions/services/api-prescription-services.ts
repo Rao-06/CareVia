@@ -67,6 +67,10 @@ export const apiPrescriptionReader: PrescriptionReader = {
     } catch (error) {
       if (error instanceof ApiError && error.code === 'reader_unavailable')
         return { status: 'unavailable', message: error.message };
+      if (error instanceof ApiError && error.code === 'premium_required')
+        return { status: 'premium_required', message: error.message };
+      // Too many readings in an hour: the server says how long to wait.
+      if (error instanceof ApiError && error.status === 429) return { status: 'failed', message: error.message };
       return {
         status: 'failed',
         message: error instanceof ApiError && error.status === 0 ? error.message : READ_FAILED,

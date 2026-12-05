@@ -1,0 +1,75 @@
+# Carevia admin dashboard behind Nginx (Module 15). An example: adjust the
+# names and paths, then test with `nginx -t`.
+#
+#   https://admin.example.com/        the built dashboard (web/dist)
+#   https://admin.example.com/api/... the Carevia backend, "/api" removed
+#
+# The browser only ever talks to this one address, so the admin cookie stays
+# same-site and the backend needs no CORS. Backend settings to match
+# (backend/.env):
+#   NODE_ENV=production
+#   ADMIN_COOKIE_SECURE=true   (the default when NODE_ENV=production)
+#   TRUST_PROXY=loopback       (Nginx on the same machine; use its address otherwise)
+
+server {
+    listen 80;
+    server_name admin.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name admin.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/admin.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/admin.example.com/privkey.pem;
+
+    # Copy web/dist here after `npm run build`. Do not copy the *.map files.
+    root /var/www/carevia-admin;
+    index index.html;
+
+    # Same headers as SECURITY_HEADERS in web/vite.config.ts.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+
+    # The API: strip "/api" and pass the real client address on.
+    location /api/ {
+        proxy_pass http://127.0.0.1:4000/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+        client_max_body_size 1m;
+    }
+
+    # Hashed files never change: cache them for a year.
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        # add_header in a location replaces the server-level ones: repeat them.
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Source maps stay off the public server.
+    location ~ \.map$ {
+        return 404;
+    }
+
+    # Every other path is a dashboard page: serve the app and let it route.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+    }
+}

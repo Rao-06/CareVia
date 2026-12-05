@@ -21,9 +21,14 @@ import {
   SettingsRow,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/context/auth-provider';
+import { isCaregiverAccount } from '@/features/auth/types';
+import { PlanBadge } from '@/features/plan/components/plan-badge';
+import { PlanEntryCard } from '@/features/plan/components/plan-entry-card';
+import { usePlan } from '@/features/plan/context/plan-provider';
 import { spacing, useAppTheme } from '@/theme';
 import { formatLongDate } from '@/utils/date';
 
+import { CareAndHistorySection } from '../components/profile-records';
 import { ProfileSection } from '../components/profile-section';
 import { Tag } from '../components/tag';
 import { genderLabel } from '../constants';
@@ -37,6 +42,8 @@ export function ProfileScreen() {
   const { colors } = useAppTheme();
   const { state, reload, mode, justSaved, dismissSavedNotice } = useProfile();
   const { session, signOut } = useAuth();
+  const { plan } = usePlan();
+  const caregiver = isCaregiverAccount(session?.user);
   const [dialog, setDialog] = useState<OpenDialog>('none');
   const [signingOut, setSigningOut] = useState(false);
 
@@ -99,6 +106,11 @@ export function ProfileScreen() {
                 {profile.phone}
               </AppText>
             ) : null}
+            {plan && !caregiver ? (
+              <View style={styles.planBadge}>
+                <PlanBadge code={plan.code} name={plan.name} />
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -132,14 +144,28 @@ export function ProfileScreen() {
         />
       </GlassCard>
 
+      {/* Plans are for people who take medicines: caregiver accounts are free. */}
+      {caregiver ? null : <PlanEntryCard />}
+
+      <CareAndHistorySection />
+
       <ProfileSection icon="person-outline" title="Personal information">
         <InfoRow icon="person-circle-outline" label="Full name" value={profile.fullName} />
         <InfoRow
           icon="mail-outline"
           label="Email address"
           value={profile.email}
-          accessory={profile.emailVerified ? null : <Tag label="Not verified yet" tone="warning" />}
+          accessory={profile.emailVerified ? <Tag label="Verified" tone="success" /> : <Tag label="Not verified yet" tone="warning" />}
         />
+        {profile.emailVerified ? null : (
+          <GlassButton
+            title="Verify email"
+            variant="outline"
+            size="sm"
+            icon={<Ionicons name="mail-unread-outline" size={ICON_SIZE.sm} color={colors.primary} />}
+            onPress={() => router.push('/confirm-email')}
+          />
+        )}
         <InfoRow icon="call-outline" label="Phone number" value={profile.phone} />
         <InfoRow
           icon="calendar-outline"
@@ -155,8 +181,6 @@ export function ProfileScreen() {
         title="Health information"
         description="Optional. Provided by you and not checked by Carevia.">
         <InfoRow icon="water-outline" label="Blood group" value={profile.health.bloodGroup} />
-        <InfoRow icon="alert-circle-outline" label="Known allergies" value={profile.health.allergies} />
-        <InfoRow icon="document-text-outline" label="Health notes" value={profile.health.notes} />
         <AppText variant="caption" color="textSecondary">
           Carevia does not give medical advice. Always follow your doctor or pharmacist.
         </AppText>
@@ -165,22 +189,10 @@ export function ProfileScreen() {
       <ProfileSection icon="settings-outline" title="Settings">
         <SettingsList>
           <SettingsRow
-            icon="people-outline"
-            label="Caregivers"
-            description="Who can help with your medicines"
-            onPress={() => router.push('/caregivers')}
-          />
-          <SettingsRow
             icon="notifications-outline"
             label="Reminders"
             description="When and how Carevia reminds you"
             onPress={() => router.push('/reminders')}
-          />
-          <SettingsRow
-            icon="document-text-outline"
-            label="Prescriptions"
-            description="Your saved prescription photos"
-            onPress={() => router.push('/prescriptions')}
           />
           <SettingsRow
             icon="lock-closed-outline"
@@ -246,6 +258,9 @@ const styles = StyleSheet.create({
   summaryText: {
     flex: 1,
     gap: 2,
+  },
+  planBadge: {
+    marginTop: spacing.xs,
   },
   name: {
     fontSize: 20,

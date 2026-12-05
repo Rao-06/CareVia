@@ -20,6 +20,10 @@ import {
   Screen,
   SectionHeader,
 } from '@/components/ui';
+import { PlanBadge } from '@/features/plan/components/plan-badge';
+import { PremiumRequiredNotice } from '@/features/plan/components/premium-required-notice';
+import { usePlan } from '@/features/plan/context/plan-provider';
+import { PREMIUM_REQUIRED_MESSAGES } from '@/features/plan/types';
 import { MedicineCard } from '@/features/medicines/components/medicine-card';
 import { useMedicines } from '@/features/medicines/context/medicines-provider';
 import { privateImage } from '@/services/api';
@@ -29,11 +33,16 @@ import { PhotoViewer } from '../components/photo-viewer';
 import { usePrescriptions } from '../context/prescriptions-provider';
 import { prescriptionDateLine, prescriptionTitle, reviewProgress } from '../utils/format';
 
-type ReadState = { kind: 'idle' } | { kind: 'reading' } | { kind: 'message'; tone: 'warning' | 'danger'; text: string };
+type ReadState =
+  | { kind: 'idle' }
+  | { kind: 'reading' }
+  | { kind: 'premium'; text: string }
+  | { kind: 'message'; tone: 'warning' | 'danger'; text: string };
 
 export function PrescriptionDetailScreen() {
   const { colors } = useAppTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, justAdded } = useLocalSearchParams<{ id: string; justAdded?: string }>();
+  const plan = usePlan();
   const { state, getById, readMedicines, readerAvailable, remove } = usePrescriptions();
   const { medicines } = useMedicines();
   const prescription = getById(id);
@@ -42,6 +51,9 @@ export function PrescriptionDetailScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Straight after saving: confirm it and, on Premium, ask about reading it.
+  const [justSaved] = useState(justAdded === '1');
+  const [askToRead, setAskToRead] = useState(justAdded === '1');
 
   const header = (
     <GlassHeader
@@ -71,6 +83,10 @@ export function PrescriptionDetailScreen() {
   }
 
   const linked = medicines.filter((m) => m.prescriptionId === prescription.id);
+  const canRead = plan.can('prescriptionReading');
+  const planLoading = plan.state.status === 'loading';
+  // Without a reader (development preview), "Yes" uses clearly marked sample results.
+  const useSampleReader = !readerAvailable && __DEV__;
   const progress = reviewProgress(prescription);
   const goToReview = () =>
     router.push({
@@ -89,6 +105,8 @@ export function PrescriptionDetailScreen() {
     if (result.status === 'ok') {
       setReadState({ kind: 'idle' });
       goToReview();
+    } else if (result.status === 'premium_required') {
+      setReadState({ kind: 'premium', text: result.message });
     } else {
       setReadState({
         kind: 'message',
@@ -114,6 +132,13 @@ export function PrescriptionDetailScreen() {
 
   return (
     <Screen header={header}>
+      {justSaved && !planLoading && !canRead ? (
+        <NoticeBanner
+          tone="success"
+          title="Prescription saved"
+          message="It is kept in your prescriptions, where you can view or delete it at any time."
+        />
+      ) : null}
       <GlassCard>
         <Pressable
           accessibilityRole="imagebutton"
@@ -159,8 +184,13 @@ export function PrescriptionDetailScreen() {
             ) : null}
             <GlassButton title="Review found medicines" onPress={goToReview} />
           </>
+        ) : planLoading ? (
+          <LoadingState message="Checking your plan…" />
+        ) : !canRead ? (
+          <PremiumRequiredNotice message={PREMIUM_REQUIRED_MESSAGES.prescriptionReading} />
         ) : (
           <>
+            <PlanBadge code="premium" />
             <AppText color="textSecondary">
               Carevia can read the medicines from your photo. You always check each one before it is added.
             </AppText>
@@ -204,6 +234,7 @@ export function PrescriptionDetailScreen() {
         )}
 
         {readState.kind === 'message' ? <NoticeBanner tone={readState.tone} message={readState.text} /> : null}
+        {readState.kind === 'premium' ? <PremiumRequiredNotice message={readState.text} /> : null}
 
         <GlassButton
           title="Add a medicine yourself"
@@ -244,6 +275,42 @@ export function PrescriptionDetailScreen() {
       />
 
       <PhotoViewer uri={prescription.imageUri} visible={photoOpen} onClose={() => setPhotoOpen(false)} />
+
+      <GlassModal
+        visible={askToRead && canRead && !prescription.extraction && readState.kind === 'idle'}
+        title="Prescription saved"
+        closeLabel="No, just keep it"
+        onClose={() => setAskToRead(false)}
+        actions={
+          <GlassButton
+            title={useSampleReader ? 'Yes, with sample results' : 'Yes, read the medicines'}
+            icon={<Ionicons name="sparkles-outline" size={ICON_SIZE.md} color={colors.onPrimary} />}
+            onPress={() => {
+              setAskToRead(false);
+              read(useSampleReader);
+            }}
+          />
+        }>
+        <AppText variant="bodyStrong">
+          Would you like Carevia to extract medicine information from this prescription?
+        </AppText>
+        <AppText color="textSecondary">
+          You will check and correct every medicine before anything is added. Nothing is saved to your medicines
+          automatically, and Carevia does not give medical advice.
+        </AppText>
+        {useSampleReader ? (
+          <AppText variant="caption" color="textSecondary">
+            Development preview: reading is not switched on, so made-up sample results are used for testing.
+          </AppText>
+        ) : (
+          <AppText variant="caption" color="textSecondary">
+            To read it, your photo is sent securely from Carevia&apos;s server to an AI service (Anthropic).
+          </AppText>
+        )}
+        <AppText variant="caption" color="textSecondary">
+          If you choose No, the photo stays saved. You can read it later from this page.
+        </AppText>
+      </GlassModal>
 
       <GlassModal
         visible={confirmDelete}

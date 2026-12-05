@@ -70,6 +70,16 @@ const rejectsCare = (p, re) => assert.rejects(p, (e) => e instanceof CareError &
   await rejectsCare(care.updatePermissions(helper, link.id, DEFAULT_CARE_PERMISSIONS)); // caregiver cannot change own access
   await rejectsCare(care.listEvents(helper, link.id));
 
+  // Module 10: the patient can correct the name and relationship; nobody else can, and the email stays.
+  await rejectsCare(care.updateDetails(helper, link.id, { caregiverName: 'Boss', relationship: null }));
+  await rejectsCare(care.updateDetails(stranger, link.id, { caregiverName: 'Xavier', relationship: null }));
+  const eventsBefore = (await care.listEvents(patient, link.id)).length;
+  const renamed = await care.updateDetails(patient, link.id, { caregiverName: '  Ali Raza ', relationship: 'Friend' });
+  assert.deepStrictEqual([renamed.caregiverName, renamed.relationship, renamed.caregiverEmail, renamed.status], ['Ali Raza', 'Friend', 'ali@example.com', 'active']);
+  assert.deepStrictEqual(renamed.permissions, link.permissions, 'permissions untouched');
+  assert.strictEqual((await care.listEvents(patient, link.id)).length, eventsBefore, 'not an access change, so not in the access history');
+  await rejectsCare(care.updateDetails(patient, link.id, { caregiverName: 'A', relationship: null }));
+
   // Recording requires permission
   if (sameDay) {
     const dueDose = view.todayDoses.find((d) => new Date(d.scheduledAt).getTime() <= now.getTime());
@@ -83,7 +93,7 @@ const rejectsCare = (p, re) => assert.rejects(p, (e) => e instanceof CareError &
     await rejectsCare(care.recordDose(helper, link.id, upcomingDose.id, 'taken', now), /due or missed/);
     await care.recordDose(helper, link.id, dueDose.id, 'taken', now);
     const logged = (await doseLogService.list('p1')).find((e) => e.doseId === dueDose.id);
-    assert.deepStrictEqual(logged.recordedBy, { role: 'caregiver', userId: 'c1', name: 'Ali' });
+    assert.deepStrictEqual(logged.recordedBy, { role: 'caregiver', userId: 'c1', name: 'Ali Raza' }, 'records use the name the patient gave them');
     await rejectsCare(care.recordDose(helper, link.id, dueDose.id, 'skipped', now), /already been marked/);
     // caregiver cannot undo a patient's own record
     await doseLogService.record('p1', { ...logged, recordedBy: { role: 'patient', userId: 'p1', name: 'Ayesha' } });
@@ -107,6 +117,7 @@ const rejectsCare = (p, re) => assert.rejects(p, (e) => e instanceof CareError &
   await rejectsCare(care.getPatientView(helper, link.id, now), /no longer have access/);
   assert.strictEqual((await care.listForCaregiver(helper)).length, 0);
   await rejectsCare(care.updatePermissions(patient, link.id, DEFAULT_CARE_PERMISSIONS), /no longer has access/);
+  await rejectsCare(care.updateDetails(patient, link.id, { caregiverName: 'Ali', relationship: null }), /no longer has access/);
   // can be re-invited after revoke
   const again = await care.createInvite(patient, { caregiverName: 'Ali', caregiverEmail: 'ali@example.com', relationship: null, permissions: DEFAULT_CARE_PERMISSIONS });
   // decline

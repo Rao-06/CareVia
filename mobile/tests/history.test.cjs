@@ -7,6 +7,7 @@ const root = process.cwd();
 instantTimers();
 
 const H = load(resolve('@/features/history/logic/build-history', root));
+const R = load(resolve('@/features/history/logic/date-range', root));
 const F = load(resolve('@/features/history/utils/format', root));
 const G = load(resolve('@/features/schedules/logic/generate-doses', root));
 const { devPreviewMedicineService: medSvc } = load(resolve('@/features/medicines/services/dev-preview-medicine-service', root));
@@ -149,6 +150,60 @@ const entry = (scheduleId, medicineId, day, time, action, recordedAt, recordedBy
   assert.ok(s2.activeSince > m.activeSince, 'resume moves activeSince');
   const s3 = await medSvc.setStatus('u1', m.id, 'active');
   assert.strictEqual(s3.activeSince, s2.activeSince, 'already active: unchanged');
+
+  // --- Module 11: date ranges (Today, Yesterday, 7 / 30 / 90 days, custom)
+  {
+    const A = med('A');
+    const sA = sched('sA', 'A');
+    const log = [
+      entry('sA', 'A', 27, '20:00', 'taken', iso(2026, 10, 27, 20, 5)),
+      entry('sA', 'A', 26, '08:00', 'skipped', iso(2026, 10, 26, 8, 10)),
+      entry('sA', 'A', 10, '08:00', 'taken', iso(2026, 10, 10, 8, 0)),
+    ];
+    const custom = { from: '2026-11-01', to: '2026-11-15' };
+    assert.deepStrictEqual(R.rangeFor('today', NOW, custom), { from: '2026-11-28', to: '2026-11-28' });
+    assert.deepStrictEqual(R.rangeFor('yesterday', NOW, custom), { from: '2026-11-27', to: '2026-11-27' });
+    assert.deepStrictEqual(R.rangeFor('7', NOW, custom), { from: '2026-11-22', to: '2026-11-28' });
+    assert.deepStrictEqual(R.rangeFor('30', NOW, custom), { from: '2026-10-30', to: '2026-11-28' });
+    assert.strictEqual(R.rangeDays(R.rangeFor('90', NOW, custom)), 90);
+    assert.deepStrictEqual(R.rangeFor('custom', NOW, custom), custom);
+    // Labels
+    assert.strictEqual(R.describeRange({ from: '2026-11-28', to: '2026-11-28' }, NOW), 'Today');
+    assert.strictEqual(R.describeRange({ from: '2026-11-27', to: '2026-11-27' }, NOW), 'Yesterday');
+    assert.strictEqual(R.describeRange(R.rangeFor('7', NOW, custom), NOW), 'Last 7 days');
+    assert.strictEqual(R.describeRange(custom, NOW), '1 to 15 November 2026');
+    assert.strictEqual(R.describeRange({ from: '2026-10-25', to: '2026-11-05' }, NOW), '25 October 2026 to 5 November 2026');
+    assert.strictEqual(R.describeRange({ from: '2026-11-20', to: '2026-11-20' }, NOW), '20 November 2026');
+    // Validation
+    assert.strictEqual(R.validateRange(custom, NOW), null);
+    assert.match(R.validateRange({ from: null, to: '2026-11-02' }, NOW), /start date and an end date/);
+    assert.match(R.validateRange({ from: '2026-11-10', to: '2026-11-02' }, NOW), /cannot be before/);
+    assert.match(R.validateRange({ from: '2026-12-01', to: '2026-12-02' }, NOW), /future/);
+    assert.match(R.validateRange({ from: '2025-01-01', to: '2026-11-28' }, NOW), /366 days or fewer/);
+    assert.strictEqual(R.validateRange({ from: '2025-11-28', to: '2026-11-28' }, NOW), null, 'exactly 366 days is allowed');
+    // Months
+    assert.deepStrictEqual(R.thisMonth(NOW), { from: '2026-11-01', to: '2026-11-28' });
+    assert.deepStrictEqual(R.lastMonth(NOW), { from: '2026-10-01', to: '2026-10-31' });
+    assert.deepStrictEqual(R.lastMonth(new Date(2027, 0, 15)), { from: '2026-12-01', to: '2026-12-31' }, 'across the year');
+
+    // Yesterday only: both of 27 Nov's doses, nothing else
+    let r = H.buildHistory({ now: NOW, range: R.rangeFor('yesterday', NOW, custom), schedules: [sA], medicines: [A], log });
+    assert.deepStrictEqual(r.map((e) => [e.dose.id, e.status]), [['sA@2026-11-27T20:00', 'taken'], ['sA@2026-11-27T08:00', 'missed']]);
+    // Today: 08:00 missed (past its window), 20:00 still upcoming -> left out; never "missed" in advance
+    r = H.buildHistory({ now: NOW, range: R.rangeFor('today', NOW, custom), schedules: [sA], medicines: [A], log });
+    assert.deepStrictEqual(r.map((e) => [e.dose.id, e.status]), [['sA@2026-11-28T08:00', 'missed']]);
+    // Custom range in the past: only records from those dates (both ends included)
+    r = H.buildHistory({ now: NOW, range: { from: '2026-11-10', to: '2026-11-10' }, schedules: [sA], medicines: [A], log });
+    assert.deepStrictEqual(r.map((e) => [e.dose.id, e.status]), [['sA@2026-11-10T20:00', 'missed'], ['sA@2026-11-10T08:00', 'taken']]);
+    r = H.buildHistory({ now: NOW, range: { from: '2026-11-25', to: '2026-11-26' }, schedules: [sA], medicines: [A], log });
+    assert.ok(r.every((e) => e.day >= '2026-11-25' && e.day <= '2026-11-26'));
+    assert.strictEqual(r.length, 4);
+    // "days" and the matching range give the same result
+    assert.deepStrictEqual(
+      H.buildHistory({ now: NOW, days: 7, schedules: [sA], medicines: [A], log }).map((e) => e.dose.id),
+      H.buildHistory({ now: NOW, range: R.lastDays(NOW, 7), schedules: [sA], medicines: [A], log }).map((e) => e.dose.id),
+    );
+  }
 
   console.log('ALL HISTORY CHECKS PASSED');
 })().catch((e) => {

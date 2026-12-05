@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useAuth } from '@/features/auth/context/auth-provider';
 
 import { careService } from '../services';
-import { CareError, type CareActor, type CareLink, type CarePermissions, type InviteInput } from '../types';
+import { CareError, type CareActor, type CareDetailsInput, type CareLink, type CarePermissions, type InviteInput } from '../types';
 
 type LoadState =
   | { status: 'loading' }
@@ -21,6 +21,7 @@ interface CareContextValue {
   reload: () => void;
   invite: (input: InviteInput) => Promise<CareLink>;
   updatePermissions: (linkId: string, permissions: CarePermissions) => Promise<CareLink>;
+  updateDetails: (linkId: string, details: CareDetailsInput) => Promise<CareLink>;
   revoke: (linkId: string) => Promise<CareLink>;
   acceptInvite: (code: string) => Promise<CareLink>;
   declineInvite: (code: string) => Promise<void>;
@@ -41,7 +42,7 @@ export function toCareErrorMessage(error: unknown): string {
  * Mounted in src/app/(app)/_layout.tsx.
  */
 export function CareProvider({ children }: { children: ReactNode }) {
-  const { session } = useAuth();
+  const { session, refreshUser } = useAuth();
   const user = session?.user ?? null;
   const actor = useMemo<CareActor | null>(
     () => (user ? { userId: user.id, name: user.fullName, email: user.email } : null),
@@ -94,6 +95,15 @@ export function CareProvider({ children }: { children: ReactNode }) {
     [requireActor, reload],
   );
 
+  const updateDetails = useCallback(
+    async (linkId: string, details: CareDetailsInput) => {
+      const link = await careService.updateDetails(requireActor(), linkId, details);
+      reload();
+      return link;
+    },
+    [requireActor, reload],
+  );
+
   const revoke = useCallback(
     async (linkId: string) => {
       const link = await careService.revoke(requireActor(), linkId);
@@ -106,10 +116,12 @@ export function CareProvider({ children }: { children: ReactNode }) {
   const acceptInvite = useCallback(
     async (code: string) => {
       const link = await careService.acceptInvite(requireActor(), code);
+      // An account with nothing of its own becomes a caregiver account on the server.
+      await refreshUser();
       reload();
       return link;
     },
-    [requireActor, reload],
+    [requireActor, reload, refreshUser],
   );
 
   const declineInvite = useCallback(
@@ -137,12 +149,13 @@ export function CareProvider({ children }: { children: ReactNode }) {
       reload,
       invite,
       updatePermissions,
+      updateDetails,
       revoke,
       acceptInvite,
       declineInvite,
       leave,
     }),
-    [state, actor, reload, invite, updatePermissions, revoke, acceptInvite, declineInvite, leave],
+    [state, actor, reload, invite, updatePermissions, updateDetails, revoke, acceptInvite, declineInvite, leave],
   );
 
   return <CareContext.Provider value={value}>{children}</CareContext.Provider>;

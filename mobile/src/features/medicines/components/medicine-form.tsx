@@ -5,13 +5,13 @@ import { StyleSheet, View } from 'react-native';
 
 import {
   Checkbox,
-  ChipGroup,
   DateField,
   DiscardChangesModal,
   GlassButton,
   GlassCard,
   GlassInput,
   ICON_SIZE,
+  SelectField,
   NoticeBanner,
   Screen,
   AppText,
@@ -22,6 +22,7 @@ import { spacing, useAppTheme } from '@/theme';
 import { validateMedicineForm, type MedicineFormValues } from '@/validation/medicine';
 import type { FieldErrors } from '@/validation/rules';
 
+import { CourseLengthField } from './course-length-field';
 import { MEDICINE_FORM_OPTIONS, MEDICINE_LIMITS } from '../constants';
 import type { Medicine, MedicineInput } from '../types';
 
@@ -71,14 +72,14 @@ function toInput(v: MedicineFormValues): MedicineInput {
   };
 }
 
-export interface MedicineFormProps {
+export interface MedicineFormProps<T = Medicine> {
   header: ReactNode;
   initialValues: MedicineFormValues;
   submitLabel: string;
   /** Saves the medicine; throws on failure. */
-  onSubmit: (input: MedicineInput) => Promise<Medicine>;
+  onSubmit: (input: MedicineInput) => Promise<T>;
   /** Called once saving succeeded and the screen may close. */
-  onSaved: (medicine: Medicine) => void;
+  onSaved: (result: T) => void;
   /** Names of the patient's other active medicines, used to warn about duplicates. */
   otherActiveNames: string[];
   /** Replaces the default "Copy from your prescription" banner. */
@@ -92,7 +93,7 @@ export interface MedicineFormProps {
 }
 
 /** Shared add/edit medicine form with validation, save state and an unsaved-changes guard. */
-export function MedicineForm({
+export function MedicineForm<T = Medicine>({
   header,
   initialValues,
   submitLabel,
@@ -103,12 +104,12 @@ export function MedicineForm({
   fieldWarnings = {},
   confirmationLabel,
   allowSaveUnchanged = false,
-}: MedicineFormProps) {
+}: MedicineFormProps<T>) {
   const { colors } = useAppTheme();
   const form = useForm({ initialValues, validate: validateMedicineForm });
   const { values, errors, setValue, touch } = form;
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<Medicine | null>(null);
+  const [saved, setSaved] = useState<{ result: T } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -116,7 +117,7 @@ export function MedicineForm({
 
   // Close only after the "saved" state has rendered, so the guard is already off.
   useEffect(() => {
-    if (saved) onSaved(saved);
+    if (saved) onSaved(saved.result);
   }, [saved, onSaved]);
 
   const trimmedName = values.name.trim().toLowerCase();
@@ -135,7 +136,7 @@ export function MedicineForm({
     }
     setSaving(true);
     try {
-      setSaved(await onSubmit(toInput(values)));
+      setSaved({ result: await onSubmit(toInput(values)) });
     } catch {
       setSaveError('The medicine could not be saved. Please try again.');
       setSaving(false);
@@ -166,8 +167,10 @@ export function MedicineForm({
           maxLength={MEDICINE_LIMITS.name}
           autoCapitalize="words"
         />
-        <ChipGroup
+        <SelectField
           label="Type of medicine *"
+          icon="medical-outline"
+          placeholder="Choose the type (tablet, syrup…)"
           options={MEDICINE_FORM_OPTIONS}
           value={values.form}
           onChange={(f) => {
@@ -252,6 +255,16 @@ export function MedicineForm({
             title="Clear start date"
             variant="ghost"
             onPress={() => setValue('startDate', null)}
+          />
+        ) : null}
+        {values.startDate ? (
+          <CourseLengthField
+            startDate={values.startDate}
+            endDate={values.endDate}
+            onChangeEndDate={(iso) => {
+              setValue('endDate', iso);
+              touch('endDate');
+            }}
           />
         ) : null}
         <DateField

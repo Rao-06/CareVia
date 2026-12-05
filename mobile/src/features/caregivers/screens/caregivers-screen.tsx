@@ -15,6 +15,8 @@ import {
   NoticeBanner,
   Screen,
 } from '@/components/ui';
+import { useAuth } from '@/features/auth/context/auth-provider';
+import { isCaregiverAccount } from '@/features/auth/types';
 import { spacing, useAppTheme } from '@/theme';
 
 import { CareLinkCard } from '../components/care-link-card';
@@ -25,6 +27,8 @@ export function CaregiversScreen() {
   const { colors } = useAppTheme();
   const { state, myCaregivers, peopleICareFor, reload } = useCare();
   const [showPast, setShowPast] = useState(false);
+  // A caregiver account only helps others: it has no caregivers of its own.
+  const caregiverAccount = isCaregiverAccount(useAuth().session?.user);
 
   // Invitations may have been accepted or expired since this screen was last open.
   useFocusEffect(useCallback(() => reload(), [reload]));
@@ -34,8 +38,8 @@ export function CaregiversScreen() {
 
   const header = (
     <GlassHeader
-      title="Caregivers"
-      subtitle="People who help with medicines"
+      title={caregiverAccount ? 'People I care for' : 'Caregivers'}
+      subtitle={caregiverAccount ? 'The people you help with medicines' : 'People who help with medicines'}
       left={<IconButton icon="arrow-back" accessibilityLabel="Go back" onPress={() => router.back()} />}
     />
   );
@@ -63,51 +67,23 @@ export function CaregiversScreen() {
 
   return (
     <Screen header={header}>
-      <NoticeBanner
-        tone="info"
-        title="You stay in control"
-        message="A caregiver only sees what you allow. You can change what they can do, or remove their access, at any time."
-      />
+      {caregiverAccount ? null : (
+        <>
+          <NoticeBanner
+            tone="info"
+            title="You stay in control"
+            message="A caregiver only sees what you allow. You can change what they can do, or remove their access, at any time."
+          />
 
-      <GlassCard>
-        <AppText variant="heading">People who help me</AppText>
-        {current.length === 0 ? (
-          <AppText color="textSecondary">
-            Invite a family member or carer to see your medicines or help you keep track of your doses.
-          </AppText>
-        ) : (
-          <View style={styles.list}>
-            {current.map((link) => (
-              <CareLinkCard
-                key={link.id}
-                link={link}
-                perspective="patient"
-                onPress={() =>
-                  router.push({
-                    pathname: '/caregivers/[id]',
-                    params: { id: link.id },
-                  })
-                }
-              />
-            ))}
-          </View>
-        )}
-        <GlassButton
-          title="Invite a caregiver"
-          icon={<Ionicons name="person-add-outline" size={ICON_SIZE.md} color={colors.onPrimary} />}
-          onPress={() => router.push('/caregivers/invite')}
-        />
-        {past.length > 0 ? (
-          <>
-            <GlassButton
-              size="sm"
-              title={showPast ? 'Hide past caregivers' : `Show past caregivers (${past.length})`}
-              variant="ghost"
-              onPress={() => setShowPast((v) => !v)}
-            />
-            {showPast ? (
+          <GlassCard>
+            <AppText variant="heading">People who help me</AppText>
+            {current.length === 0 ? (
+              <AppText color="textSecondary">
+                Invite a family member or carer to see your medicines or help you keep track of your doses.
+              </AppText>
+            ) : (
               <View style={styles.list}>
-                {past.map((link) => (
+                {current.map((link) => (
                   <CareLinkCard
                     key={link.id}
                     link={link}
@@ -121,10 +97,42 @@ export function CaregiversScreen() {
                   />
                 ))}
               </View>
+            )}
+            <GlassButton
+              title="Invite a caregiver"
+              icon={<Ionicons name="person-add-outline" size={ICON_SIZE.md} color={colors.onPrimary} />}
+              onPress={() => router.push('/caregivers/invite')}
+            />
+            {past.length > 0 ? (
+              <>
+                <GlassButton
+                  size="sm"
+                  title={showPast ? 'Hide past caregivers' : `Show past caregivers (${past.length})`}
+                  variant="ghost"
+                  onPress={() => setShowPast((v) => !v)}
+                />
+                {showPast ? (
+                  <View style={styles.list}>
+                    {past.map((link) => (
+                      <CareLinkCard
+                        key={link.id}
+                        link={link}
+                        perspective="patient"
+                        onPress={() =>
+                          router.push({
+                            pathname: '/caregivers/[id]',
+                            params: { id: link.id },
+                          })
+                        }
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </>
             ) : null}
-          </>
-        ) : null}
-      </GlassCard>
+          </GlassCard>
+        </>
+      )}
 
       <GlassCard>
         <AppText variant="heading">People I help</AppText>
@@ -149,12 +157,19 @@ export function CaregiversScreen() {
             ))}
           </View>
         )}
-        <GlassButton
-          title="I have an invitation code"
-          variant="secondary"
-          icon={<Ionicons name="key-outline" size={ICON_SIZE.md} color={colors.primary} />}
-          onPress={() => router.push('/caregivers/join')}
-        />
+        {/* A caregiver account helps one person: no more codes once they have joined someone. */}
+        {caregiverAccount && peopleICareFor.length > 0 ? (
+          <AppText variant="caption" color="textSecondary">
+            A caregiver account helps one person. To help someone else, stop helping first.
+          </AppText>
+        ) : (
+          <GlassButton
+            title="I have an invitation code"
+            variant="secondary"
+            icon={<Ionicons name="key-outline" size={ICON_SIZE.md} color={colors.primary} />}
+            onPress={() => router.push('/caregivers/join')}
+          />
+        )}
       </GlassCard>
     </Screen>
   );

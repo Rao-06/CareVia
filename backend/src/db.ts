@@ -17,6 +17,11 @@ export interface Db extends Queryable {
 
 export function createPgDb(connectionString: string): Db {
   const pool = new pg.Pool({ connectionString, max: 10 });
+  // An idle connection can drop (e.g. PostgreSQL restarts). Without a listener
+  // that error would crash the server; the pool replaces the connection itself.
+  pool.on('error', (error) => {
+    console.error(`[carevia] database connection lost (will reconnect): ${error.message}`);
+  });
   return {
     async query<T extends object>(sql: string, params: unknown[] = []) {
       const result = await pool.query(sql, params);

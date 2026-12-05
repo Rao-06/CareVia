@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/features/auth/context/auth-provider';
+import { usePlan } from '@/features/plan/context/plan-provider';
+import { PREMIUM_REQUIRED_MESSAGES } from '@/features/plan/types';
 
 import { samplePrescriptionReader } from '../dev/sample-prescription-reader';
 import { prescriptionReader, prescriptionService } from '../services';
@@ -40,6 +42,7 @@ const newestFirst = (a: Prescription, b: Prescription) => b.createdAt.localeComp
 export function PrescriptionsProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
+  const canRead = usePlan().can('prescriptionReading');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -105,6 +108,10 @@ export function PrescriptionsProvider({ children }: { children: ReactNode }) {
           message: 'This prescription could not be found.',
         };
 
+      // Reading is Premium-only. The server refuses it too; this also covers the
+      // preview and development sample results, which never reach the server.
+      if (!canRead) return { status: 'premium_required', message: PREMIUM_REQUIRED_MESSAGES.prescriptionReading };
+
       const reader = options?.useSample && __DEV__ ? samplePrescriptionReader : prescriptionReader;
       try {
         const result = await reader.read(prescription);
@@ -117,7 +124,7 @@ export function PrescriptionsProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [requireUser, prescriptions, upsert],
+    [requireUser, prescriptions, upsert, canRead],
   );
 
   const setCandidateStatus = useCallback(

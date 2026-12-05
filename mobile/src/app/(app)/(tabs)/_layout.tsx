@@ -1,6 +1,8 @@
 import { Tabs } from 'expo-router/js-tabs';
 
 import { CareviaTabBar } from '@/components/navigation/carevia-tab-bar';
+import { useAuth } from '@/features/auth/context/auth-provider';
+import { isCaregiverAccount } from '@/features/auth/types';
 import { useScanAction } from '@/features/prescriptions/components/scan-action';
 
 /**
@@ -9,10 +11,11 @@ import { useScanAction } from '@/features/prescriptions/components/scan-action';
  */
 export default function TabsLayout() {
   const { openScan } = useScanAction();
+  const caregiverOnly = isCaregiverAccount(useAuth().session?.user);
 
   return (
     <Tabs
-      tabBar={(props) => <CareviaTabBar {...props} onScan={openScan} />}
+      tabBar={(props) => <CareviaTabBar {...props} onScan={openScan} caregiverOnly={caregiverOnly} />}
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: 'transparent' },

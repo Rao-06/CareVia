@@ -1,4 +1,8 @@
+import type { HistoryEntry } from '@/features/history/types';
 import type { ScheduledDose } from '@/types/dose';
+import { toIsoDate } from '@/utils/date';
+
+import type { DoseWithStatus } from '../logic/daily-summary';
 
 import type { DashboardDataSource } from '../types';
 
@@ -7,8 +11,9 @@ import type { DashboardDataSource } from '../types';
  *
  * Fictional medicines ("Sample Medicine A", …) used only to preview the
  * dashboard layout during development. The screen shows a "Sample data"
- * banner whenever this source is active, and it is only offered in
- * development builds (__DEV__).
+ * banner whenever this source is active. It opens automatically on Home while
+ * an account has no medicines, and is never mixed with real records: doses
+ * cannot be marked, and the charts built from real records are hidden.
  *
  * Instructions are deliberately generic placeholders: Carevia never invents
  * dosage instructions, and real instructions will always come from the
@@ -95,6 +100,56 @@ export function buildSampleDoses(now: Date): ScheduledDose[] {
     } satisfies ScheduledDose;
   }).filter((d) => isSameDay(new Date(d.scheduledAt), now));
 }
+
+/** The sample medicines' doses on the six days before today: T taken, S skipped, M missed (A, B, C, D). */
+const SAMPLE_PAST_DAYS = ['TTTT', 'TMTT', 'TTST', 'TTTT', 'MTTT', 'TTTM'];
+const SAMPLE_MEDICINES = [
+  { name: 'Sample Medicine A', strength: '500 mg', time: [8, 0] },
+  { name: 'Sample Medicine B', strength: '10 mg', time: [13, 0] },
+  { name: 'Sample Medicine C', strength: '5 ml', time: [19, 0] },
+  { name: 'Sample Medicine D', strength: '20 mg', time: [22, 0] },
+] as const;
+const STATUS = { T: 'taken', S: 'skipped', M: 'missed' } as const;
+
+/**
+ * A made-up week of history for the sample preview's charts: today's sample
+ * doses (except upcoming ones) plus six earlier days. Never mixed with real records.
+ */
+export function buildSampleHistory(now: Date, today: DoseWithStatus[]): HistoryEntry[] {
+  const entries: HistoryEntry[] = today
+    .filter((d) => d.status !== 'upcoming')
+    .map((d) => ({ dose: d.dose, status: d.status as HistoryEntry['status'], day: toIsoDate(now), medicineRemoved: false }));
+  SAMPLE_PAST_DAYS.forEach((pattern, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (i + 1));
+    SAMPLE_MEDICINES.forEach((m, j) => {
+      const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), m.time[0], m.time[1]);
+      const status = STATUS[pattern[j] as keyof typeof STATUS];
+      entries.push({
+        dose: {
+          id: `sample-past-${i}-${j}`,
+          medicineId: `sample-${m.name}`,
+          scheduleId: null,
+          medicineName: m.name,
+          strength: m.strength,
+          doseAmount: null,
+          instructions: SAMPLE_INSTRUCTIONS,
+          scheduledAt: at.toISOString(),
+          dueWindowMinutes: 60,
+          record: null,
+        },
+        status,
+        day: toIsoDate(date),
+        medicineRemoved: false,
+      });
+    });
+  });
+  return entries;
+}
+
+/** A sample course ending soon, for the "Ending soon" card in the preview. */
+export const SAMPLE_ENDING = [
+  { medicine: { id: 'sample-ending-c', name: 'Sample Medicine C', strength: '5 ml' }, daysLeft: 2 },
+];
 
 export const sampleDashboardDataSource: DashboardDataSource = {
   async getToday(_user, day) {

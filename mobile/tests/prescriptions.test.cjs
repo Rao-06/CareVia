@@ -7,6 +7,16 @@ const review = load('src/features/prescriptions/utils/candidate-review.ts', { '@
 const sample = load('src/features/prescriptions/dev/sample-prescription-reader.ts', { '../types': {} }).samplePrescriptionReader;
 const unavailable = load('src/features/prescriptions/services/unavailable-reader.ts', { '../types': {} }).unavailablePrescriptionReader;
 const svc = load('src/features/prescriptions/services/dev-preview-prescription-service.ts', { '../types': {} }).devPreviewPrescriptionService;
+const fmt = load('src/features/prescriptions/utils/format.ts', { '@/utils/date': load('src/utils/date.ts', {}), '../types': {} });
+
+// Module 9: review summary (added, removed, still to review)
+{
+  const withStatuses = (...statuses) => ({ extraction: { candidates: statuses.map((status) => ({ status })) } });
+  assert.deepStrictEqual(fmt.reviewSummary(withStatuses('added', 'added', 'skipped', 'pending')), { added: 2, removed: 1, toReview: 1 });
+  assert.strictEqual(fmt.describeReviewSummary({ added: 2, removed: 1, toReview: 1 }), '2 added · 1 removed · 1 to review');
+  assert.strictEqual(fmt.describeReviewSummary({ added: 0, removed: 0, toReview: 3 }), '3 to review');
+  assert.strictEqual(fmt.reviewSummary({ extraction: null }), null);
+}
 
 (async () => {
   // Readers

@@ -20,6 +20,7 @@ import {
   SegmentedControl,
 } from '@/components/ui';
 import { useTimePicker } from '@/components/ui/time-picker';
+import { CourseLengthField } from '@/features/medicines/components/course-length-field';
 import { useMedicines } from '@/features/medicines/context/medicines-provider';
 import type { Medicine } from '@/features/medicines/types';
 import { useForm } from '@/hooks/use-form';
@@ -34,7 +35,8 @@ import {
 } from '@/validation/schedule';
 
 import { IntervalStepper } from '../components/interval-stepper';
-import { TimeListEditor } from '../components/time-list-editor';
+import { ScheduleReview } from '../components/schedule-review';
+import { TimeOfDayPicker } from '../components/time-of-day-picker';
 import { WeekdayPicker } from '../components/weekday-picker';
 import { DEFAULT_DUE_WINDOW_MINUTES, DUE_WINDOW_OPTIONS } from '../constants';
 import { useSchedules } from '../context/schedules-provider';
@@ -81,7 +83,7 @@ function toFormValues(schedule: MedicationSchedule | undefined, medicine: Medici
 
 /** Route screen: waits for data, then shows the schedule form for one medicine. */
 export function EditScheduleScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fromPrescription } = useLocalSearchParams<{ id: string; fromPrescription?: string }>();
   const medicines = useMedicines();
   const schedules = useSchedules();
   const medicine = medicines.getById(id);
@@ -113,17 +115,27 @@ export function EditScheduleScreen() {
       </Screen>
     );
   }
-  return <ScheduleForm header={header} medicine={medicine} existing={schedules.getForMedicine(medicine.id)} />;
+  return (
+    <ScheduleForm
+      header={header}
+      medicine={medicine}
+      existing={schedules.getForMedicine(medicine.id)}
+      justAdded={fromPrescription === '1'}
+    />
+  );
 }
 
 function ScheduleForm({
   header,
   medicine,
   existing,
+  justAdded,
 }: {
   header: ReactNode;
   medicine: Medicine;
   existing: MedicationSchedule | undefined;
+  /** Just confirmed from a prescription review: say so, and that this step can wait. */
+  justAdded: boolean;
 }) {
   const { colors } = useAppTheme();
   const { save, removeForMedicine } = useSchedules();
@@ -137,6 +149,7 @@ function ScheduleForm({
   const [done, setDone] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [now] = useState(() => new Date());
   const guard = useUnsavedChangesGuard(form.isDirty && !saving && !done);
 
@@ -150,17 +163,25 @@ function ScheduleForm({
       ? nextDoseTimes({ ...toScheduleInput(values) }, now, 3)
       : [];
 
-  const onSave = async () => {
+  // Step 1: check the form, then show what will be saved.
+  const onReview = () => {
     setSaveError(null);
     if (!form.validateAll()) {
       setSaveError('Some details need your attention. Please check the highlighted parts.');
       return;
     }
+    setReviewing(true);
+  };
+
+  // Step 2: the patient confirmed the summary.
+  const onConfirmSave = async () => {
     setSaving(true);
     try {
       await save(medicine.id, toScheduleInput(values));
+      setReviewing(false);
       setDone(true);
     } catch {
+      setReviewing(false);
       setSaveError('The schedule could not be saved. Please try again.');
       setSaving(false);
     }
@@ -181,6 +202,16 @@ function ScheduleForm({
 
   return (
     <Screen header={header}>
+      {justAdded ? (
+        <NoticeBanner
+          tone="success"
+          title={`${medicine.name} is added to your medicines`}
+          message="Now choose how often and when you take it. To do this later, tap Cancel."
+        />
+      ) : null}
+      {medicine.instructions ? (
+        <NoticeBanner tone="info" title="Your prescription says" message={medicine.instructions} />
+      ) : null}
       <NoticeBanner
         tone="info"
         title="Use your prescription"
@@ -196,7 +227,7 @@ function ScheduleForm({
           onChange={(t) => setValue('type', t)}
         />
         {fixed ? (
-          <TimeListEditor
+          <TimeOfDayPicker
             times={values.times}
             onChange={(t) => {
               setValue('times', t);
@@ -248,6 +279,16 @@ function ScheduleForm({
           }}
           error={errors.startDate}
         />
+        {values.startDate ? (
+          <CourseLengthField
+            startDate={values.startDate}
+            endDate={values.endDate}
+            onChangeEndDate={(iso) => {
+              setValue('endDate', iso);
+              touch('endDate');
+            }}
+          />
+        ) : null}
         <DateField
           label="End date (optional)"
           value={values.endDate}
@@ -300,11 +341,10 @@ function ScheduleForm({
 
       <View style={styles.actions}>
         <GlassButton
-          title="Save schedule"
-          loading={saving && !confirmRemove}
-          disabled={!form.isDirty && existing !== undefined}
+          title="Review and save"
+          disabled={saving || (!form.isDirty && existing !== undefined)}
           icon={<Ionicons name="checkmark" size={ICON_SIZE.md} color={colors.onPrimary} />}
-          onPress={onSave}
+          onPress={onReview}
         />
         <GlassButton title="Cancel" variant="ghost" disabled={saving} onPress={() => router.back()} />
         {existing ? (
@@ -318,6 +358,22 @@ function ScheduleForm({
       </View>
 
       {timePicker.modal}
+
+      <GlassModal
+        visible={reviewing}
+        title="Check your schedule"
+        closeLabel="Change something"
+        onClose={() => !saving && setReviewing(false)}
+        actions={
+          <GlassButton
+            title="Save schedule"
+            loading={saving}
+            icon={<Ionicons name="checkmark" size={ICON_SIZE.md} color={colors.onPrimary} />}
+            onPress={onConfirmSave}
+          />
+        }>
+        {reviewing ? <ScheduleReview medicineName={medicine.name} input={toScheduleInput(values)} now={now} /> : null}
+      </GlassModal>
 
       <GlassModal
         visible={confirmRemove}

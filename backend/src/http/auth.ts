@@ -13,8 +13,18 @@ export interface AuthedUser {
   fullName: string;
   phone: string;
   timeZone: string;
+  /** 'caregiver' accounts help someone else: no plans, no inviting caregivers. */
+  accountType: AccountType;
   sessionId: string;
 }
+
+export type AccountType = 'patient' | 'caregiver';
+
+/**
+ * The account type, read so that it also works on a database without
+ * db/10-caregiver-accounts.sql (every account is then a patient).
+ */
+export const ACCOUNT_TYPE_SQL = `COALESCE(to_jsonb(u) ->> 'account_type', 'patient')`;
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -56,10 +66,11 @@ export function requireAuth(config: Config, db: Db): RequestHandler {
       throw unauthorized();
     }
 
-    const { rows } = await db.query<{ id: string; email: string; full_name: string; phone: string; time_zone: string }>(
-      `SELECT u.id, u.email, u.full_name, u.phone, u.time_zone
+    const { rows } = await db.query<{ id: string; email: string; full_name: string; phone: string; time_zone: string; account_type: AccountType }>(
+      `SELECT u.id, u.email, u.full_name, u.phone, u.time_zone, ${ACCOUNT_TYPE_SQL} AS account_type
          FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()`,
+        WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+          AND u.status = 'active'`, // a deactivated or deleted account is signed out everywhere
       [payload.sid, payload.sub],
     );
     const row = rows[0];
@@ -79,6 +90,7 @@ export function requireAuth(config: Config, db: Db): RequestHandler {
       fullName: row.full_name,
       phone: row.phone,
       timeZone: row.time_zone,
+      accountType: row.account_type,
       sessionId: payload.sid,
     };
     next();

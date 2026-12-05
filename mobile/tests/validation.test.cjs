@@ -23,6 +23,11 @@ assert.ok(auth.validateRegisterForm({ ...reg, confirmPassword: 'Passw0rx' }).con
 assert.deepStrictEqual(Object.keys(auth.validateRegisterForm({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' })).sort(), ['confirmPassword', 'email', 'fullName', 'password', 'phone']);
 assert.deepStrictEqual(auth.validateLoginForm({ email: 'a@b.co', password: 'x' }), {}); // no strength check at login
 assert.ok(auth.validateForgotPasswordForm({ email: 'nope' }).email);
+// Reset step 2: 6-digit code, new password rules, both passwords the same
+assert.deepStrictEqual(auth.validateResetPasswordForm({ code: ' 123456 ', password: 'Passw0rd!x', confirmPassword: 'Passw0rd!x' }), {});
+let reset = auth.validateResetPasswordForm({ code: '12345', password: 'short', confirmPassword: 'other' });
+assert.ok(reset.code && reset.password && reset.confirmPassword);
+assert.ok(auth.validateResetPasswordForm({ code: '', password: 'Passw0rd!x', confirmPassword: 'Passw0rd!x' }).code);
 
 const today = new Date(2026, 10, 28);
 assert.strictEqual(profile.validateDateOfBirth('1958-03-12', today), null);

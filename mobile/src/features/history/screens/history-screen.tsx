@@ -1,23 +1,26 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
-  ChipGroup,
+  DateField,
   EmptyState,
   GlassButton,
   GlassCard,
   GlassHeader,
+  IconButton,
   InfoRow,
   LoadingState,
+  NoticeBanner,
   Screen,
-  SegmentedControl,
+  SelectField,
 } from '@/components/ui';
 import { useAuth } from '@/features/auth/context/auth-provider';
 import { useMedicines } from '@/features/medicines/context/medicines-provider';
 import { useSchedules } from '@/features/schedules/context/schedules-provider';
 import { spacing } from '@/theme';
+import { fromIsoDate } from '@/utils/date';
 
 import { DoseDetailModal } from '../components/dose-detail-modal';
 import { HistoryDoseRow } from '../components/history-dose-row';
@@ -29,12 +32,15 @@ import {
   STATUS_FILTERS,
   type HistoryPeriod,
 } from '../constants';
-import { breakdownByMedicine, buildHistory, countEntries, groupByDay, periodStart } from '../logic/build-history';
+import { breakdownByMedicine, buildHistory, countEntries, groupByDay } from '../logic/build-history';
+import { describeRange, lastDays, rangeDays, rangeFor, validateRange } from '../logic/date-range';
 import type { HistoryEntry, HistoryStatus } from '../types';
 import { dayLabel, shareSummaryText, takenSentence } from '../utils/format';
 
 const CLOCK_TICK_MS = 60_000;
 type StatusFilter = Exclude<HistoryStatus, 'due'>;
+/** The "no filter" choice in the dropdowns. */
+const ALL = '__all__';
 
 /**
  * Medication History: every past planned dose and what was recorded for it.
@@ -51,6 +57,8 @@ export function HistoryScreen() {
   const medicineFilter = typeof params.medicine === 'string' && params.medicine ? params.medicine : null;
 
   const [period, setPeriod] = useState<HistoryPeriod>(DEFAULT_HISTORY_PERIOD);
+  // "Choose dates": the last 14 days until the patient picks others.
+  const [custom, setCustom] = useState<{ from: string | null; to: string | null }>(() => lastDays(new Date(), 14));
   const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
   const [visibleDays, setVisibleDays] = useState(DAYS_PER_PAGE);
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
@@ -68,19 +76,23 @@ export function HistoryScreen() {
     }, [refresh]),
   );
 
-  const days = HISTORY_PERIODS.find((p) => p.value === period)?.days ?? 7;
-
-  const allEntries = useMemo(
-    () =>
-      buildHistory({
+  const customError = period === 'custom' ? validateRange(custom, now) : null;
+  const range =
+    period === 'custom'
+      ? customError || !custom.from || !custom.to
+        ? null
+        : { from: custom.from, to: custom.to }
+      : rangeFor(period, now, lastDays(now, 1));
+  // The React Compiler memoizes this; no manual useMemo needed.
+  const allEntries = range
+    ? buildHistory({
         now,
-        days,
+        range,
         schedules: schedules.schedules,
         medicines: medicines.medicines,
         log: schedules.log,
-      }),
-    [now, days, schedules.schedules, schedules.log, medicines.medicines],
-  );
+      })
+    : [];
 
   const medicineEntries = medicineFilter ? allEntries.filter((e) => e.dose.medicineId === medicineFilter) : allEntries;
   const counts = countEntries(medicineEntries);
@@ -118,11 +130,12 @@ export function HistoryScreen() {
   };
 
   const share = () => {
+    if (!range) return;
     const message = shareSummaryText({
       patientName: user?.fullName ?? '',
-      from: periodStart(now, days),
-      to: now,
-      days,
+      from: fromIsoDate(range.from),
+      to: fromIsoDate(range.to),
+      days: rangeDays(range),
       counts,
       byMedicine: medicineFilter ? [] : byMedicine,
       medicineName: filteredName,
@@ -130,7 +143,20 @@ export function HistoryScreen() {
     Share.share({ message, title: 'Medication history summary' }).catch(() => undefined);
   };
 
-  const header = <GlassHeader large title="History" subtitle="What was recorded for your doses" />;
+  const header = (
+    <GlassHeader
+      large
+      title="History"
+      subtitle="What was recorded for your doses"
+      right={
+        <IconButton
+          icon="document-text-outline"
+          accessibilityLabel="Reports: make a report of your records"
+          onPress={() => router.push('/reports')}
+        />
+      }
+    />
+  );
 
   if (medicines.state.status === 'loading' || schedules.state.status === 'loading') {
     return (
@@ -175,21 +201,58 @@ export function HistoryScreen() {
     );
   }
 
-  const periodLabel = `${filteredName ? `${filteredName} · ` : ''}Last ${days} days`;
+  const periodLabel = range ? `${filteredName ? `${filteredName} · ` : ''}${describeRange(range, now)}` : '';
 
   return (
     <Screen header={header} edges={['top']}>
-      <SegmentedControl accessibilityLabel="Period" options={HISTORY_PERIODS} value={period} onChange={choosePeriod} />
+      <SelectField label="Period" icon="calendar-outline" options={HISTORY_PERIODS} value={period} onChange={choosePeriod} />
 
-      <HistorySummaryCard counts={counts} periodLabel={periodLabel} onShare={share} />
+      {period === 'custom' ? (
+        <GlassCard>
+          <AppText variant="heading">Choose dates</AppText>
+          <DateField
+            label="From"
+            value={custom.from}
+            maximumDate={now}
+            onChange={(from) => {
+              setCustom((c) => ({ ...c, from }));
+              setVisibleDays(DAYS_PER_PAGE);
+            }}
+          />
+          <DateField
+            label="To"
+            value={custom.to}
+            maximumDate={now}
+            onChange={(to) => {
+              setCustom((c) => ({ ...c, to }));
+              setVisibleDays(DAYS_PER_PAGE);
+            }}
+          />
+          {customError ? <NoticeBanner tone="warning" message={customError} /> : null}
+        </GlassCard>
+      ) : null}
+
+      {range ? <HistorySummaryCard counts={counts} periodLabel={periodLabel} onShare={share} /> : null}
 
       {byMedicine.length > 0 ? (
         <GlassCard>
           <AppText variant="heading">Filter</AppText>
           {byMedicine.length > 1 || medicineFilter ? (
-            <ChipGroup label="Medicine" options={medicineOptions} value={medicineFilter} onChange={chooseMedicine} />
+            <SelectField
+              label="Medicine"
+              icon="medkit-outline"
+              options={[{ value: ALL, label: 'All medicines' }, ...medicineOptions]}
+              value={medicineFilter ?? ALL}
+              onChange={(v) => chooseMedicine(v === ALL ? null : v)}
+            />
           ) : null}
-          <ChipGroup label="Show only" options={STATUS_FILTERS} value={statusFilter} onChange={chooseStatus} />
+          <SelectField
+            label="Show only"
+            icon="funnel-outline"
+            options={[{ value: ALL, label: 'All doses' }, ...STATUS_FILTERS]}
+            value={statusFilter ?? ALL}
+            onChange={(v) => chooseStatus(v === ALL ? null : (v as StatusFilter))}
+          />
         </GlassCard>
       ) : null}
 
@@ -208,7 +271,7 @@ export function HistoryScreen() {
         </GlassCard>
       ) : null}
 
-      {dayGroups.length === 0 ? (
+      {!range ? null : dayGroups.length === 0 ? (
         allEntries.length === 0 ? (
           <EmptyState
             icon="calendar-outline"

@@ -4,7 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { setUnauthorizedHandler } from '@/services/api';
 
 import { authService } from '../services';
-import type { AuthMode, AuthSession, LoginCredentials, RegistrationDetails } from '../types';
+import type {
+  InvitationRegistration,
+  AuthMode,
+  AuthSession,
+  EmailVerification,
+  LoginCredentials,
+  PasswordResetConfirmation,
+  RegistrationDetails,
+} from '../types';
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -14,8 +22,16 @@ interface AuthContextValue {
   /** How sign-in works right now; screens use it to show the preview notice. */
   mode: AuthMode;
   signIn: (credentials: LoginCredentials) => Promise<void>;
-  register: (details: RegistrationDetails) => Promise<void>;
+  /** Returns the address a verification code was emailed to (then use verifyEmail), or null when signed in. */
+  register: (details: RegistrationDetails) => Promise<string | null>;
+  /** Caregiver sign-up with an invitation code. Returns the email to verify, or null when signed in. */
+  registerWithInvitation: (details: InvitationRegistration) => Promise<string | null>;
+  verifyEmail: (input: EmailVerification) => Promise<void>;
+  resendVerificationCode: (email: string) => Promise<void>;
+  /** Reads the account again (e.g. after accepting an invitation it may become a caregiver account). */
+  refreshUser: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
+  confirmPasswordReset: (input: PasswordResetConfirmation) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -58,10 +74,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (details: RegistrationDetails) => {
-    setSession(await authService.register(details));
+    const result = await authService.register(details);
+    if ('verifyEmail' in result) return result.verifyEmail;
+    setSession(result.session);
+    return null;
   }, []);
 
+  const registerWithInvitation = useCallback(async (details: InvitationRegistration) => {
+    const result = await authService.registerWithInvitation(details);
+    if ('verifyEmail' in result) return result.verifyEmail;
+    setSession(result.session);
+    return null;
+  }, []);
+
+  const verifyEmail = useCallback(async (input: EmailVerification) => {
+    setSession(await authService.verifyEmail(input));
+  }, []);
+
+  const resendVerificationCode = useCallback((email: string) => authService.resendVerificationCode(email), []);
+
+  const refreshUser = useCallback(async () => {
+    if (!session) return;
+    try {
+      setSession(await authService.refreshUser(session));
+    } catch {
+      // Offline: keep the account as it is; it is read again on the next start.
+    }
+  }, [session]);
+
   const requestPasswordReset = useCallback((email: string) => authService.requestPasswordReset(email), []);
+  const confirmPasswordReset = useCallback((input: PasswordResetConfirmation) => authService.confirmPasswordReset(input), []);
 
   const signOut = useCallback(async () => {
     if (session) {
@@ -83,10 +125,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mode: authService.mode,
       signIn,
       register,
+      registerWithInvitation,
+      verifyEmail,
+      resendVerificationCode,
+      refreshUser,
       requestPasswordReset,
+      confirmPasswordReset,
       signOut,
     }),
-    [session, restoring, signIn, register, requestPasswordReset, signOut],
+    [
+      session,
+      restoring,
+      signIn,
+      register,
+      registerWithInvitation,
+      verifyEmail,
+      resendVerificationCode,
+      refreshUser,
+      requestPasswordReset,
+      confirmPasswordReset,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

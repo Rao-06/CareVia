@@ -13,10 +13,14 @@ import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sa
 
 import { BrandSplash } from '@/components/brand/brand-splash';
 import { AuthProvider, useAuth } from '@/features/auth/context/auth-provider';
+import { callFromNotificationData } from '@/features/call-reminder/logic/call-reminder';
+import { openCallScreen } from '@/features/call-reminder/logic/open-call-screen';
+import { toReminderDoseAction } from '@/features/reminders/logic/reminder-actions';
 import {
   cancelAllReminders,
   configureForegroundPresentation,
 } from '@/features/reminders/services/notification-scheduler';
+import { queueReminderAction } from '@/features/reminders/services/reminder-action-queue';
 import { colors, getNavigationTheme } from '@/theme';
 
 // A screen that fails to display shows a friendly "Try again" screen instead of a blank app.
@@ -59,28 +63,39 @@ export default function RootLayout() {
 }
 
 /**
- * Tapping a reminder opens Carevia's Home screen (or Welcome if signed out).
- * It never marks anything as taken.
+ * Tapping a reminder opens Carevia's Home screen, or the simulated call screen
+ * for a Premium demo call reminder. Its Taken / Skip buttons open Home and
+ * record the dose. Waits until the saved sign-in has been checked (signed
+ * out, the Welcome screen shows instead).
  */
-function useReminderTapNavigation() {
+function useReminderTapNavigation(ready: boolean) {
   useEffect(() => {
+    if (!ready) return;
     const open = (response: Notifications.NotificationResponse | null) => {
-      if (response?.notification.request.content.data?.url === '/') {
+      const data = response?.notification.request.content.data;
+      if (!response || !data) return;
+      // Taken / Skip: the reminders provider records it; Home shows the result.
+      const doseAction = toReminderDoseAction(response.notification.request.identifier, response.actionIdentifier, data);
+      const call = doseAction ? null : callFromNotificationData(data);
+      if (doseAction) {
+        queueReminderAction(doseAction);
         router.navigate('/');
-        Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-      }
+      } else if (call) openCallScreen(call.doseTime);
+      else if (data.url === '/') router.navigate('/');
+      else return;
+      Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     Notifications.getLastNotificationResponseAsync()
       .then(open)
       .catch(() => undefined);
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
     return () => subscription.remove();
-  }, []);
+  }, [ready]);
 }
 
 function RootNavigator() {
   const { isSignedIn, restoring } = useAuth();
-  useReminderTapNavigation();
+  useReminderTapNavigation(isSignedIn && !restoring);
 
   // The native splash hides once fonts are ready; while a saved sign-in is
   // still being checked, Carevia's branded splash (logo, tagline, loader) shows.

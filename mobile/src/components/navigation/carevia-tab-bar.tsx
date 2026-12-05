@@ -16,6 +16,8 @@ const TAB_ICONS: Record<string, { outline: IconName; filled: IconName }> = {
 export interface CareviaTabBarProps extends BottomTabBarProps {
   /** Opens the prescription scanner (centre action). */
   onScan: () => void;
+  /** Caregiver accounts: only Home and Profile (no medicines, scanner or history of their own). */
+  caregiverOnly?: boolean;
 }
 
 /**
@@ -25,7 +27,15 @@ export interface CareviaTabBarProps extends BottomTabBarProps {
  * then navigate). Hidden while the Android keyboard is open so it never covers
  * a text field.
  */
-export function CareviaTabBar({ state, descriptors, emitter, navigateToTab, insets, onScan }: CareviaTabBarProps) {
+export function CareviaTabBar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  insets,
+  onScan,
+  caregiverOnly = false,
+}: CareviaTabBarProps) {
   const { colors } = useAppTheme();
   const keyboardOpen = useAndroidKeyboardOpen();
   if (keyboardOpen) return null;
@@ -81,31 +91,40 @@ export function CareviaTabBar({ state, descriptors, emitter, navigateToTab, inse
       ]}>
       <GlassSurface blur={false} radius={radius.xl} elevation="floating" style={styles.bar}>
         <View accessibilityRole="tablist" style={styles.row}>
-          {renderTab(0)}
-          {renderTab(1)}
-          <View style={styles.tab}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Scan a prescription"
-              accessibilityHint="Take a photo or choose one from your gallery"
-              onPress={onScan}
-              style={({ pressed }) => [
-                styles.scan,
-                {
-                  backgroundColor: pressed ? colors.primaryPressed : colors.primary,
-                  borderColor: colors.surface,
-                  boxShadow: shadows.button,
-                  transform: [{ scale: pressed ? 0.95 : 1 }],
-                },
-              ]}>
-              <Ionicons name="scan" size={26} color={colors.onPrimary} />
-            </Pressable>
-            <AppText variant="label" maxFontSizeMultiplier={1.4} style={[styles.label, { color: colors.primary }]}>
-              Scan
-            </AppText>
-          </View>
-          {renderTab(2)}
-          {renderTab(3)}
+          {caregiverOnly ? (
+            <>
+              {renderTab(0)}
+              {renderTab(3)}
+            </>
+          ) : (
+            <>
+              {renderTab(0)}
+              {renderTab(1)}
+              <View style={styles.tab}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan a prescription"
+                  accessibilityHint="Take a photo or choose one from your gallery"
+                  onPress={onScan}
+                  style={({ pressed }) => [
+                    styles.scan,
+                    {
+                      backgroundColor: pressed ? colors.primaryPressed : colors.primary,
+                      borderColor: colors.surface,
+                      boxShadow: shadows.button,
+                      transform: [{ scale: pressed ? 0.95 : 1 }],
+                    },
+                  ]}>
+                  <Ionicons name="scan" size={26} color={colors.onPrimary} />
+                </Pressable>
+                <AppText variant="label" maxFontSizeMultiplier={1.4} style={[styles.label, { color: colors.primary }]}>
+                  Scan
+                </AppText>
+              </View>
+              {renderTab(2)}
+              {renderTab(3)}
+            </>
+          )}
         </View>
       </GlassSurface>
     </View>

@@ -19,14 +19,15 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { getDoseStatus } from '@/features/dashboard/logic/dose-status';
-import { medicineFormLabel } from '@/features/medicines/constants';
 import { spacing, useAppTheme } from '@/theme';
 import type { DoseAction, ScheduledDose } from '@/types/dose';
 import { formatTime } from '@/utils/date';
 
+import { SharedMedicinesCard, SharedPrescriptionsCard } from '../components/shared-records';
 import { toCareErrorMessage, useCare } from '../context/care-provider';
 import { careService } from '../services';
-import type { PatientView } from '../types';
+import { listMySuggestions } from '../services/suggestions';
+import type { CareSuggestion, PatientView } from '../types';
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; view: PatientView };
 
@@ -45,6 +46,7 @@ export function PatientViewScreen() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [sent, setSent] = useState<CareSuggestion[]>([]);
 
   useEffect(() => {
     if (!actor) return;
@@ -57,6 +59,12 @@ export function PatientViewScreen() {
         setLoad({ status: 'ready', view });
       })
       .catch((e) => active && setLoad({ status: 'error', message: toCareErrorMessage(e) }));
+    // What this caregiver sent and what was decided (only with Carevia's server).
+    if (careService.mode === 'backend') {
+      listMySuggestions(id)
+        .then((list) => active && setSent(list))
+        .catch(() => undefined);
+    }
     return () => {
       active = false;
     };
@@ -218,21 +226,40 @@ export function PatientViewScreen() {
         </GlassCard>
       ) : null}
 
-      {view.medicines ? (
+      {view.medicines ? <SharedMedicinesCard medicines={view.medicines} schedules={view.schedules} /> : null}
+      {view.prescriptions ? <SharedPrescriptionsCard prescriptions={view.prescriptions} /> : null}
+
+      {view.medicines && careService.mode === 'backend' ? (
         <GlassCard>
-          <AppText variant="heading">Medicines ({view.medicines.length})</AppText>
-          {view.medicines.length === 0 ? (
-            <AppText color="textSecondary">No medicines in their list.</AppText>
-          ) : (
-            view.medicines.map((m) => (
-              <InfoRow
-                key={m.id}
-                icon="medkit-outline"
-                label={[m.strength, medicineFormLabel(m.form), m.doseAmount].filter(Boolean).join(' · ')}
-                value={`${m.name}${m.instructions ? ` — ${m.instructions}` : ''}`}
-              />
-            ))
-          )}
+          <AppText variant="heading">Add for {link.patientName.split(' ')[0]}</AppText>
+          <AppText color="textSecondary">
+            Suggest a medicine or send a prescription photo. {link.patientName.split(' ')[0]} decides to keep or remove
+            it; nothing is added until they keep it.
+          </AppText>
+          <GlassButton
+            title="Suggest a medicine"
+            icon={<Ionicons name="add" size={ICON_SIZE.md} color={colors.onPrimary} />}
+            onPress={() => router.push({ pathname: '/caring/[id]/suggest-medicine', params: { id: link.id, name: link.patientName } })}
+          />
+          <GlassButton
+            title="Send a prescription photo"
+            variant="secondary"
+            icon={<Ionicons name="scan-outline" size={ICON_SIZE.md} color={colors.primary} />}
+            onPress={() => router.push({ pathname: '/caring/[id]/send-prescription', params: { id: link.id, name: link.patientName } })}
+          />
+          {sent.length > 0 ? (
+            <View style={styles.sent}>
+              <AppText variant="label">What you sent</AppText>
+              {sent.slice(0, 10).map((x) => (
+                <InfoRow
+                  key={x.id}
+                  icon={x.kind === 'medicine' ? 'medkit-outline' : 'document-text-outline'}
+                  label={x.status === 'pending' ? 'Waiting for approval' : x.status === 'kept' ? 'Kept' : 'Removed'}
+                  value={x.kind === 'medicine' ? (x.medicine?.name ?? 'Medicine') : 'Prescription photo'}
+                />
+              ))}
+            </View>
+          ) : null}
         </GlassCard>
       ) : null}
 
@@ -286,5 +313,9 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  sent: {
+    gap: spacing.xs,
+    marginTop: spacing.sm,
   },
 });

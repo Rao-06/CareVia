@@ -6,8 +6,10 @@ import { Router } from 'express';
 import type { PrescriptionReader } from '../ai/prescription-reader.js';
 import type { Db } from '../db.js';
 import { iso } from '../db.js';
+import { requirePlanFeature } from '../domain/plan.js';
 import { currentUser } from '../http/auth.js';
 import { ApiError, notFound } from '../http/errors.js';
+import { createLimiter } from '../http/rate-limit.js';
 import { candidateStatusBody, extractionSchema, prescriptionFields, uuidParam } from '../http/schemas.js';
 import type { ImageType, Uploads } from '../uploads.js';
 
@@ -28,6 +30,9 @@ function toPrescription(r: Row) {
   };
 }
 
+/** AI readings allowed per account per hour (each one is a paid call to the AI service). */
+export const READS_PER_HOUR = 20;
+
 /**
  * GET /prescriptions, POST /prescriptions (multipart: photo + fields),
  * GET /prescriptions/:id/photo, POST /prescriptions/:id/read (AI),
@@ -35,6 +40,12 @@ function toPrescription(r: Row) {
  * DELETE /prescriptions/:id
  */
 export function prescriptionRoutes(db: Db, uploads: Uploads, reader: PrescriptionReader | null): Router {
+  // Every AI reading costs money: at most READS_PER_HOUR per account.
+  const readLimiter = createLimiter({
+    windowMs: 60 * 60_000,
+    max: READS_PER_HOUR,
+    message: `You have read ${READS_PER_HOUR} prescriptions in the last hour. Please wait a while and try again, or add the medicines yourself.`,
+  });
   const router = Router();
 
   async function own(req: { params: Record<string, string | undefined>; user?: unknown }, userId: string): Promise<Row> {
@@ -70,9 +81,15 @@ export function prescriptionRoutes(db: Db, uploads: Uploads, reader: Prescriptio
     uploads.send(res, String(row.image_file), String(row.image_type));
   });
 
-  /** Reads the stored photo with the AI reader and saves the result for the patient to review. */
+  /**
+   * Reads the stored photo with the AI reader and saves the result for the
+   * patient to review. Premium only, checked here on the server (403
+   * premium_required), so the app cannot unlock it.
+   */
   router.post('/:id/read', async (req, res) => {
-    const row = await own(req, currentUser(req).id);
+    const user = currentUser(req);
+    const row = await own(req, user.id);
+    await requirePlanFeature(db, user.id, 'prescriptionReading');
     if (!reader) {
       throw new ApiError(
         503,
@@ -80,6 +97,8 @@ export function prescriptionRoutes(db: Db, uploads: Uploads, reader: Prescriptio
         'Automatic reading is not switched on for this Carevia server. You can add the medicines yourself while looking at the photo.',
       );
     }
+    // Counted only for real readings (after the ownership and plan checks).
+    readLimiter.hit(user.id);
     const image = await readFile(uploads.pathOf(String(row.image_file)));
     const result = await reader.read(image, row.image_type as ImageType);
     if (result.status !== 'ok') {
