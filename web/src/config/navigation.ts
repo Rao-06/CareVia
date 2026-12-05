@@ -9,6 +9,7 @@ import {
   FileText,
   FileUser,
   HeartHandshake,
+  History,
   Layers,
   LayoutDashboard,
   Settings,
@@ -26,8 +27,8 @@ import {
  * Deliberately absent: medicines, prescriptions, schedules, dose activity
  * and OCR monitoring. Admins never see patients' medical information.
  *
- * Not in the initial dashboard (decided): an audit-log page. The backend
- * still records every important admin action in admin_audit_log.
+ * The audit log (every important admin action) is for super administrators
+ * only: the sidebar hides it from others and the backend refuses them.
  */
 
 export interface NavItem {
@@ -39,6 +40,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** The roadmap module that builds this page (shown until it exists). */
   module: number;
+  /** Shown only to super administrators (the backend checks this too). */
+  superAdminOnly?: boolean;
 }
 
 export interface NavSection {
@@ -85,6 +88,14 @@ export const NAVIGATION: NavSection[] = [
   {
     label: 'System',
     items: [
+      {
+        path: '/audit-log',
+        label: 'Audit log',
+        description: 'Every important action taken by an administrator: who, what, when and from where.',
+        icon: History,
+        module: 17,
+        superAdminOnly: true,
+      },
       { path: '/settings', label: 'Settings', description: 'Your profile, preferences and system information.', icon: Settings, module: 14 },
     ],
   },

@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router';
 import { X } from 'lucide-react';
 
 import { NAVIGATION } from '@/config/navigation';
+import { useCurrentAdmin } from '@/features/auth/admin-session';
 import { cn } from '@/utils/cn';
 
 /** id of the sidebar's close button, so focus can be moved to it when it opens. */
@@ -44,6 +45,7 @@ function SidebarHeader({ onClose, closeId }: { onClose: () => void; closeId?: st
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const superAdmin = useCurrentAdmin().role === 'super_admin';
   // Keep the current page's link in view on short screens.
   useEffect(() => {
     ref.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
@@ -58,7 +60,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
         <div key={section.label} className={cn(i > 0 && 'mt-5')}>
           <p className="mb-2 px-3 text-[10.5px] font-bold tracking-[0.14em] text-white/45 uppercase">{section.label}</p>
           <ul className="flex flex-col gap-1">
-            {section.items.map((item) => (
+            {section.items.filter((item) => superAdmin || !item.superAdminOnly).map((item) => (
               <li key={item.path}>
                 <NavLink
                   to={item.path}
