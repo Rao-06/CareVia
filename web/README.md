@@ -39,11 +39,12 @@ Patients and caregivers use the [mobile app](../mobile). Both talk to the same [
 | **Analytics** | Registration, plan and connection trends over time |
 | **Users** | All, Basic and Premium lists with server-side search, filters, sorting and paging. Admins can open a user's details, edit them, and deactivate or reactivate the account. A super admin can also soft delete it. |
 | **Caregivers** | Caregiver accounts, active connections and invitations, without sharing settings or activity |
-| **Plans** | Basic and Premium side by side. Super admins edit the name, description, benefits and Premium price, with confirmation. |
+| **Plans** | Basic, Premium and any extra Premium offers side by side. Super admins add, edit, hide and delete offers (an offer someone asked to pay for can only be hidden), and edit the name, description, benefits and price, with confirmation. A **Plans on/off** switch makes every feature free for everyone: the plan pages, plan columns, plan filters, sales and subscription sections and charts are then hidden across the portal. |
 | **Payment requests** | Payments sent from the app: check the transaction ID and receipt screenshot, then approve (extends Premium and emails the patient) or reject with a reason |
 | **Subscriptions** | Record a manually checked payment, add complimentary days with a reason, cancel, void a payment (super admin only), and see each user's payment history |
 | **Sales and revenue** | Revenue from verified payments only, new sales vs renewals, cancellations, voided payments and the payment-method split |
 | **Reports** | User, subscription, sales, caregiver and platform reports. Each can be downloaded as CSV (formula-safe, audited) or printed / saved as PDF. |
+| **Audit log** | Every important admin action (sign-ins, user changes, plan and payment decisions, password resets), with filters. Super admins only. |
 | **Settings** | Your profile, password and sessions, dashboard preferences, and system information (never secrets) |
 
 ## Tech stack
@@ -72,7 +73,7 @@ Copy-Item .env.example .env.local    # optional: the defaults already work
 npm run dev                          # http://localhost:5173
 ```
 
-Sign in at <http://localhost:5173/login>. **Settings → System information** shows whether the backend is connected.
+Sign in at <http://localhost:5173/login>. A forgotten admin password is reset at <http://localhost:5173/forgot-password> (by email; there is deliberately no link on the sign-in page). **Settings → System information** shows whether the backend is connected.
 
 | Command | Purpose |
 |---|---|
@@ -208,7 +209,8 @@ On the backend, set `NODE_ENV=production` and `TRUST_PROXY=loopback` (see the "P
 | 10 | Sales and revenue analytics | ✅ Done |
 | 11 | Caregiver overview | ✅ Done |
 | 12 | Reports and analytics | ✅ Done |
-| 13 | Audit log page | Not included, by choice. Actions are still recorded in `admin_audit_log`. |
+| 13 | Audit log page | ✅ Done |
 | 14 | Settings | ✅ Done |
 | 15 | Production set-up (code splitting, security headers, CSP, Nginx example) | ✅ Done |
 | 16 | Testing and refinement, plus payment requests | ✅ Done |
+| 17 | Premium offers, plans on/off, admin forgot password | ✅ Done |

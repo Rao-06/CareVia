@@ -30,11 +30,13 @@ The REST API behind the Carevia mobile app and the Carevia admin dashboard. It s
 
 ## Features
 
-- **Accounts:** registration, sign-in with JWT sessions, sign-out, and password reset with an emailed 6-digit code.
+- **Accounts:** registration with an emailed 6-digit code, sign-in with JWT sessions, sign-out, and password reset with an emailed code.
+- **"This wasn't me":** every password change (patients, caregivers and admins) emails a one-time link, valid for 7 days, that lets the owner set their own password and sign everyone else out.
+- **Deleting your own account:** the account is closed straight away, and the owner has 10 days to change their mind by signing in again. After that the email, name, phone and password are cleared so the email can sign up again; records are kept.
 - **Medication data:** medicines, schedules and dose records (taken / skipped). Each patient only ever reaches their own data.
 - **Prescriptions:** private photo upload. **Premium** accounts can also have a photo read by AI: Claude or Google Gemini, chosen in `.env`. The patient reviews every result, and nothing is saved automatically.
-- **Caregivers:** invite by code. The patient chooses exactly what each caregiver may see or do, and can remove access at any time.
-- **Plans:** Basic and Premium, decided only on the server. Premium comes from an administrator approving a payment that was checked by hand. The server never takes payments itself.
+- **Caregivers:** invite by code, or a caregiver signs up with the code as a caregiver account. The patient chooses exactly what each caregiver may see or do, and can remove access at any time. A caregiver who wants to stop helping asks first; the patient is emailed and approves or declines.
+- **Plans:** Basic and Premium, decided only on the server. Admins can add extra Premium offers (e.g. Premium Yearly), and can turn plans off so every feature is free for everyone. Premium comes from an administrator approving a payment that was checked by hand. The server never takes payments itself.
 - **Email (Brevo):** reports with a PDF attached, reminders at medicine times, password reset codes, caregiver invitations, payment decisions and a welcome email.
 - **Admin API:** a separate set of routes with their own sessions for the admin dashboard. They never return medical records.
 
@@ -140,6 +142,7 @@ All settings live in `backend/.env`, which is git-ignored. `.env.example` lists 
 | `AI_PROVIDER` | No | `claude` or `gemini`, when both keys are set. Empty: Claude if its key is set, otherwise Gemini. |
 | `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME` | No | Turns on email (see [Email](#email)) |
 | `ADMIN_SESSION_HOURS`, `ADMIN_IDLE_MINUTES`, `ADMIN_COOKIE_SECURE` | No | Admin session limits and the HTTPS-only cookie |
+| `PUBLIC_URL` | No | The address people open this server at, used for links in emails (the "This wasn't me" link). Empty: `http://localhost:PORT`, which only works on this computer. On a home network, use the computer's address, e.g. `http://192.168.1.20:4000`. |
 | `NODE_ENV`, `TRUST_PROXY` | No | Production settings (see [Production deployment](#production-deployment)) |
 
 > **Gemini privacy:** on Gemini's free tier, Google may use what is sent to improve its products, and people may review it. Prescriptions are health data, so use a paid (billing-enabled) Gemini project for real patients, and check Google's current Gemini API terms.
@@ -190,11 +193,18 @@ Every email except the report is best-effort: if it can't be sent, the action it
 ## Testing
 
 ```powershell
-npm test           # end-to-end API and admin checks against an in-process PostgreSQL (PGlite)
+npm test           # API, admin, AI reader and whole-system checks against an in-process PostgreSQL (PGlite)
 npm run typecheck  # TypeScript
 ```
 
 The tests need no database, API key or email account: Claude, Gemini and email are replaced by local fakes, and nothing leaves the computer.
+
+| File | What it checks |
+|---|---|
+| `test/api.test.ts` | The patient and caregiver API, route by route |
+| `test/admin.test.ts` | The admin API: sessions, roles, plans, payments, audit log |
+| `test/gemini-reader.test.ts` | The Gemini prescription reader |
+| `test/system-flow.test.ts` | One whole journey: sign-up → medicines → caregiver joins and asks to leave → admin sets a price and approves a payment → AI reading → plans off → password change and "This wasn't me" → account deleted, restored, and finally deleted after 10 days. It ends with a validation sweep that sends bad input to every endpoint and expects a clean `4xx`, never a crash. |
 
 To run a throwaway in-memory server with a test administrator, for example for the admin dashboard:
 
@@ -204,22 +214,24 @@ $env:SEED_ADMIN_EMAIL="admin@example.com"; $env:SEED_ADMIN_PASSWORD="choose-a-lo
 
 ## API reference
 
-Every route except `/health`, `/auth/register`, `/auth/login`, `/auth/password-reset` and `/auth/password-reset/confirm` needs `Authorization: Bearer <token>`. Caregivers reach a patient's data only through `/care/caring/...`, and only the parts the patient allowed.
+Every route except `/health`, the sign-up, sign-in and password reset routes under `/auth`, and `/account/secure/:token` needs `Authorization: Bearer <token>`. Caregivers reach a patient's data only through `/care/caring/...`, and only the parts the patient allowed.
 
 ### Patient app
 
 | Area | Routes |
 |---|---|
-| **Auth** | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` |
+| **Auth** | `POST /auth/register`, `POST /auth/verify-email` `{email, code}`, `POST /auth/verify-email/resend`, `POST /auth/invitation` `{code}` and `POST /auth/register-caregiver` (caregiver sign-up with an invitation code), `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` |
+| **Delete account** | `POST /auth/delete-account` `{password}` → `{deleted: true, deleteAfterDays: 10}`. Signs out every device and ends caregiver connections. Signing in with the right password within 10 days restores the account (the answer has `restored: true`). Signing up with the email during those days answers `409 account_being_deleted` with the date. Afterwards the server clears the email, name, phone and password (checked every hour). |
+| **"This wasn't me"** | `GET/POST /account/secure/:token`: a small web page linked from every "password changed" email. It sets a new password, signs out every device and works once. |
 | **Password reset** | `POST /auth/password-reset` `{email}` → `202`. The answer is the same for unknown emails. It emails a 6-digit code that is valid for 15 minutes and stored only as a hash, with at most 3 codes an hour per email. Answers `501` when email isn't set up. `POST /auth/password-reset/confirm` `{email, code, newPassword}` → `204`. Five wrong tries lock the code. A successful reset signs out every device. |
 | **Profile** | `GET/PUT /profile`, `GET/PUT/DELETE /profile/avatar` |
 | **Medicines** | `GET/POST /medicines`, `PUT/DELETE /medicines/:id`, `PATCH /medicines/:id/status` |
 | **Schedules** | `GET /schedules`, `PUT/DELETE /medicines/:id/schedule` |
 | **Dose records** | `GET /dose-log`, `PUT/DELETE /dose-log/:doseId` |
-| **Plan** | `GET /plan` (read-only: plan, subscription status and end date, Premium features), `GET /plan/payment` (Carevia's Meezan Bank and Easypaisa accounts, and the latest request), `POST /plan/payment-requests` (multipart: `photo`, `method` = `bank_transfer` or `easypaisa`, `transactionId`). Only one request can be pending at a time (`409 request_pending`), a transaction ID can't be reused (`409 duplicate_transaction`), and at most 10 requests are accepted a day. Sending a request never changes the plan. |
+| **Plan** | `GET /plan` (read-only: plan, subscription status and end date, Premium features), `GET /plan/payment` (Carevia's Meezan Bank and Easypaisa accounts, and the latest request), `POST /plan/payment-requests` (multipart: `photo`, `method` = `bank_transfer` or `easypaisa`, `transactionId`, optional `planCode` for a Premium offer). Answers `409 plans_off` when an admin has turned plans off and `409 price_not_set` before a price is set. Only one request can be pending at a time (`409 request_pending`), a transaction ID can't be reused (`409 duplicate_transaction`), and at most 10 requests are accepted a day. Sending a request never changes the plan. |
 | **Prescriptions** | `GET/POST /prescriptions`, `GET /prescriptions/:id/photo`, `POST /prescriptions/:id/read` (**Premium only**: Basic gets `403 premium_required`; at most 20 readings per account an hour, after which it answers `429` without calling the AI), `PUT /prescriptions/:id/extraction`, `PATCH /prescriptions/:id/candidates/:candidateId`, `DELETE /prescriptions/:id` |
-| **Caregivers (patient)** | `GET/POST /care/links`, `PUT /care/links/:id/permissions`, `PUT /care/links/:id/details`, `POST /care/links/:id/revoke`, `GET /care/links/:id/events` |
-| **Caregivers (caregiver)** | `GET /care/caring`, `POST /care/invites/preview\|accept\|decline`, `POST /care/caring/:id/leave`, `GET /care/caring/:id/view`, `PUT/DELETE /care/caring/:id/doses/:doseId` |
+| **Caregivers (patient)** | `GET/POST /care/links`, `PUT /care/links/:id/permissions`, `PUT /care/links/:id/details`, `POST /care/links/:id/revoke`, `POST /care/links/:id/leave/approve\|decline`, `GET /care/links/:id/events`, `GET /care/suggestions`, `POST /care/suggestions/:id/keep\|remove` |
+| **Caregivers (caregiver)** | `GET /care/caring`, `POST /care/invites/preview\|accept\|decline`, `POST /care/caring/:id/leave` (asks the patient, `202`) and `/leave/cancel`, `GET /care/caring/:id/view`, `PUT/DELETE /care/caring/:id/doses/:doseId`, `POST /care/caring/:id/suggestions/medicine\|prescription` |
 | **Report email** | `GET /reports/email` (`{configured}`), `POST /reports/email` `{to, consentForOther, title, period, text, pdfBase64?}`. Reports go only to the account's own email, or to another address with the patient's consent (`400 consent_required`), at most 10 a day. The email body is built from plain text on the server. The optional PDF must be under 5 MB and is checked to be a real PDF. Nothing is stored. |
 | **Reminder emails** | `GET/PUT /email-preferences` `{doseReminders}`. Off unless the patient turns it on. |
 
@@ -229,15 +241,16 @@ Every admin route except sign-in requires an admin session. **No admin route ret
 
 | Area | Routes |
 |---|---|
-| **Auth** | `POST /admin/auth/login`, `POST /admin/auth/logout`, `GET /admin/auth/me` |
+| **Auth** | `POST /admin/auth/login` (with email set up, a 6-digit code is emailed as a second step), `POST /admin/auth/logout`, `GET /admin/auth/me`, `POST /admin/auth/password-reset` and `/password-reset/confirm` (forgotten password, by email) |
 | **Dashboard** | `GET /admin/dashboard` |
 | **Users** | `GET /admin/users`, `GET/PATCH /admin/users/:id`, `GET /admin/users/:id/caregivers`, `POST /admin/users/:id/deactivate`, `POST /admin/users/:id/reactivate`, `DELETE /admin/users/:id` (super admin; soft delete) |
-| **Plans** | `GET /admin/plans`, `PATCH /admin/plans/:code` (super admin: name, description, benefits, Premium price; running subscriptions are never changed) |
+| **Plans** | `GET /admin/plans`, `POST /admin/plans` (super admin: add a Premium offer, at most 6), `PATCH /admin/plans/:code` (super admin: name, description, benefits, price, show/hide; running subscriptions are never changed), `DELETE /admin/plans/:code` (only an offer nobody asked to pay for; Basic and the main Premium plan stay), `PUT /admin/plans/settings` `{plansEnabled}` (off: every feature is free for everyone and nothing can be bought) |
 | **Subscriptions** | `GET /admin/subscriptions`, `GET /admin/subscriptions/:userId`, `POST /admin/subscriptions/:userId/extend`, `POST /admin/subscriptions/:userId/cancel` |
 | **Payments** | `GET /admin/payments`, `POST /admin/payments/:id/void` (super admin) |
 | **Payment requests** | `GET /admin/payment-requests?status=pending\|approved\|rejected`, `GET /admin/payment-requests/:id/screenshot`, `POST /admin/payment-requests/:id/approve` `{days, amountMinor, paidOn, note?}`, `POST /admin/payment-requests/:id/reject` `{reason}` |
 | **Sales & caregivers** | `GET /admin/sales`, `GET /admin/caregivers/overview`, `GET /admin/caregivers` |
 | **Reports** | `GET /admin/reports/:kind`, `GET /admin/reports/:kind/export` (CSV, audited); `kind` is `users`, `subscriptions`, `sales`, `caregivers` or `platform` |
+| **Audit log** | `GET /admin/audit-log` (super admin): every important admin action, newest first |
 | **Own account** | `PATCH /admin/account/profile`, `POST /admin/account/password`, `GET /admin/account/sessions`, `POST /admin/account/sessions/revoke-others` |
 | **System** | `GET /admin/system`: set-up facts for the Settings page (never secrets) |
 
@@ -267,11 +280,12 @@ backend/
 
 - **Passwords** are hashed with bcrypt and never stored or logged in plain text.
 - **Sessions:** patient tokens are signed JWTs tied to a session row, and signing out revokes the session. A password reset revokes every session.
+- **Password changes** email the owner a one-time "This wasn't me" link. Only a SHA-256 hash of the link is stored.
 - **Isolation:** each patient reaches only their own data. Caregivers see only what the patient allowed.
 - **Admin separation:** admins live in their own table (`admin_users`) with their own sessions, which use an HttpOnly, `SameSite=Strict` cookie holding a random token (only its hash is stored). A session ends after 8 hours, after 30 idle minutes, on sign-out, or when the admin is disabled. A patient token never works on `/admin`, and an admin cookie never works on patient routes.
 - **CSRF:** admin requests that change something must send `X-Carevia-Admin: 1`.
 - **Audit log:** admin sign-ins (successful and failed), sign-outs and important actions are written to `admin_audit_log`. The database refuses to update or delete its rows.
-- **Plans are enforced on the server.** Premium means an active subscription whose end date is in the future, decided in one place (`src/admin/plans.ts`). Changing the app cannot unlock Premium.
+- **Plans are enforced on the server.** Premium means an active subscription whose end date is in the future, decided in one place (`src/admin/plans.ts`). Changing the app cannot unlock Premium. Only an administrator turning plans off makes features free.
 - **Payments:** payments and subscription history cannot be edited or deleted (database triggers). A mistaken payment is voided, with a reason. Revenue counts verified payments only.
 - **Rate limits:** sign-in and password reset are limited by IP, reset codes by email, and AI reading by account. The limits are kept in memory, so they reset on restart and are not shared between servers.
 - **Uploads** get random file names, are checked to be real JPEG/PNG/WebP images, and are served only to their owner, never cached.
