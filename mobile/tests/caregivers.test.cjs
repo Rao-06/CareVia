@@ -131,7 +131,18 @@ const rejectsCare = (p, re) => assert.rejects(p, (e) => e instanceof CareError &
   // leave
   const fourth = await care.createInvite(patient, { caregiverName: 'Ali', caregiverEmail: 'ali@example.com', relationship: null, permissions: DEFAULT_CARE_PERMISSIONS });
   await care.acceptInvite(helper, fourth.inviteCode);
+  // Stopping needs the patient's approval: access stays until they decide.
+  const asked = await care.leave(helper, fourth.id);
+  assert.strictEqual(asked.status, 'active');
+  assert.ok(asked.leaveRequestedAt, 'the request is recorded');
+  assert.ok(await care.getPatientView(helper, fourth.id, now), 'still sees what is shared while waiting');
+  assert.strictEqual((await care.cancelLeave(helper, fourth.id)).leaveRequestedAt, null, 'the caregiver can withdraw');
   await care.leave(helper, fourth.id);
+  const kept = await care.declineLeave(patient, fourth.id);
+  assert.deepStrictEqual([kept.status, kept.leaveRequestedAt], ['active', null], 'the patient can ask them to keep helping');
+  await rejectsCare(care.approveLeave(patient, fourth.id), /no request/);
+  await care.leave(helper, fourth.id);
+  assert.strictEqual((await care.approveLeave(patient, fourth.id)).status, 'left');
   await rejectsCare(care.getPatientView(helper, fourth.id, now));
   // expiry
   const fifth = await care.createInvite(patient, { caregiverName: 'Ali', caregiverEmail: 'ali@example.com', relationship: null, permissions: DEFAULT_CARE_PERMISSIONS });

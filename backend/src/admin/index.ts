@@ -39,7 +39,7 @@ export function adminRoutes(config: Config, db: Db, uploads: Uploads, mailer: Ma
   router.use(requireAdmin(config, db));
   // Settings work even before the plan/subscription tables exist: the
   // system page is where an admin sees that the database needs an update.
-  router.use('/account', adminAccountRoutes(config, db));
+  router.use('/account', adminAccountRoutes(config, db, mailer));
   router.use('/system', adminSystemRoutes(config, db));
   // The audit log is in db/02-admin.sql, so it works before the plan tables exist.
   router.use('/audit-log', adminAuditRoutes(db));

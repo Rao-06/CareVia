@@ -25,7 +25,16 @@ import { MAX_EXTEND_DAYS, applyExtension, loadUserSubscription, premiumCurrency 
  * exactly the same code as "Extend" on the Subscriptions page.
  */
 
-type Row = PaymentRequestRow & { full_name: string; email: string; user_status: string };
+type Row = PaymentRequestRow & {
+  full_name: string;
+  email: string;
+  user_status: string;
+  offer_code: string;
+  offer_name: string | null;
+  offer_price_minor: string | number | null;
+  offer_currency: string | null;
+  offer_period_months: number | null;
+};
 
 const toAdminRequest = (r: Row) => ({
   id: r.id,
@@ -38,9 +47,22 @@ const toAdminRequest = (r: Row) => ({
   reviewedBy: r.reviewed_by_email,
   note: r.review_note,
   paymentId: r.payment_id,
+  /** The Premium offer the patient paid for (older requests: the main Premium plan). */
+  plan: {
+    code: r.offer_code,
+    name: r.offer_name ?? 'Premium',
+    priceMinor: r.offer_price_minor === null ? null : Number(r.offer_price_minor),
+    currency: r.offer_currency,
+    periodDays: r.offer_period_months ? Number(r.offer_period_months) * 30 : null,
+  },
 });
 
-const SELECT = `SELECT r.*, u.full_name, u.email, u.status AS user_status FROM payment_requests r JOIN users u ON u.id = r.user_id`;
+// to_jsonb(r) ->> 'plan_code': NULL (not an error) before db/13 adds the column.
+const SELECT = `SELECT r.*, u.full_name, u.email, u.status AS user_status,
+                       COALESCE(to_jsonb(r) ->> 'plan_code', 'premium') AS offer_code, p.name AS offer_name,
+                       p.price_minor AS offer_price_minor, p.currency AS offer_currency, p.period_months AS offer_period_months
+                  FROM payment_requests r JOIN users u ON u.id = r.user_id
+                  LEFT JOIN plans p ON p.code = COALESCE(to_jsonb(r) ->> 'plan_code', 'premium')`;
 
 const listQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected', 'all']).default('pending') });
 const approveBody = z.object({
@@ -104,7 +126,8 @@ export function adminPaymentRequestsRoutes(db: Db, uploads: Uploads, mailer: Mai
         const request = await load(String(req.params.id), true, tx);
         if (request.status !== 'pending') throw conflict('This request has already been reviewed.', 'already_reviewed');
         if (request.user_status === 'deleted') throw conflict('This account has been deleted.', 'user_deleted');
-        const currency = await premiumCurrency(tx);
+        // The currency of the offer that was paid for.
+        const currency = request.offer_currency ?? (await premiumCurrency(tx));
         const extension = await applyExtension(tx, req, admin, { id: request.user_id, email: request.email }, {
           days: body.days,
           payment: { amountMinor: body.amountMinor, currency, method: request.method, reference: request.transaction_id, paidOn: body.paidOn },
@@ -119,7 +142,7 @@ export function adminPaymentRequestsRoutes(db: Db, uploads: Uploads, mailer: Mai
           action: 'payment_request.approve',
           target: { type: 'user', id: request.user_id, label: request.email },
           result: 'success',
-          details: { requestId: request.id, days: body.days, amountMinor: body.amountMinor, currency, paymentId: extension.paymentId },
+          details: { requestId: request.id, plan: request.offer_code, days: body.days, amountMinor: body.amountMinor, currency, paymentId: extension.paymentId },
         });
         return { userId: request.user_id, email: request.email, name: request.full_name };
       })

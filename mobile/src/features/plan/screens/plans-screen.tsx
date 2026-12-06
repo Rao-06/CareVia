@@ -11,12 +11,13 @@ import { PaymentStatusCard } from '../components/payment-status-card';
 import { PlanBadge } from '../components/plan-badge';
 import { usePlan } from '../context/plan-provider';
 import { usePaymentInfo } from '../hooks/use-payment-info';
-import type { PlanSummary } from '../types';
+import { planTier, type PlanSummary } from '../types';
 import { describePlan, formatPlanPrice } from '../utils/describe-plan';
 
 /**
- * Plans: the account's plan, both plans side by side with what they include
- * and cost, and "Get Premium" (or "Renew") which opens the payment screen.
+ * Plans: the account's plan, Basic and each Premium offer with what they
+ * include and cost, and "Get …" (or "Renew") on each offer, which opens the
+ * payment screen for it.
  * Names, prices and benefits come from the admin dashboard's Plans page.
  */
 export function PlansScreen() {
@@ -51,8 +52,9 @@ export function PlansScreen() {
 
   const latest = payment.state.status === 'ready' ? payment.state.info.latestRequest : null;
   const pending = latest?.status === 'pending';
-  // Premium first: it is the one with an action.
-  const ordered = [...plans].sort((a, b) => (a.code === b.code ? 0 : a.code === 'premium' ? -1 : 1));
+  // Premium offers first (in the order Carevia set): they are the ones with an action.
+  const ordered = [...plans.filter((p) => planTier(p) === 'premium'), ...plans.filter((p) => planTier(p) === 'basic')];
+  const recommended = ordered[0]?.code;
 
   return (
     <Screen header={header}>
@@ -74,15 +76,17 @@ export function PlansScreen() {
         <PlanCard
           key={plan.code}
           plan={plan}
-          current={plan.code === state.plan.code}
+          // Which Premium offer someone is on isn't known here, so only Basic is marked "current".
+          current={planTier(plan) === 'basic' && state.plan.code === 'basic'}
+          recommended={plan.code === recommended && ordered.length > 2}
           action={
-            plan.code !== 'premium' ? null : pending ? (
+            planTier(plan) !== 'premium' ? null : pending ? (
               <GlassButton title="Payment being checked" variant="secondary" disabled />
             ) : (
               <GlassButton
-                title={isPremium ? 'Renew Premium' : `Get ${plan.name}`}
+                title={isPremium ? `Renew with ${plan.name}` : `Get ${plan.name}`}
                 icon={<Ionicons name="diamond-outline" size={ICON_SIZE.md} color={colors.onPrimary} />}
-                onPress={() => router.push('/plans/pay')}
+                onPress={() => router.push({ pathname: '/plans/pay', params: { plan: plan.code } })}
               />
             )
           }
@@ -115,9 +119,19 @@ export function PlansScreen() {
   );
 }
 
-function PlanCard({ plan, current, action }: { plan: PlanSummary; current: boolean; action: ReactNode }) {
+function PlanCard({
+  plan,
+  current,
+  recommended,
+  action,
+}: {
+  plan: PlanSummary;
+  current: boolean;
+  recommended: boolean;
+  action: ReactNode;
+}) {
   const { colors } = useAppTheme();
-  const premium = plan.code === 'premium';
+  const premium = planTier(plan) === 'premium';
   return (
     <View
       style={[
@@ -128,7 +142,7 @@ function PlanCard({ plan, current, action }: { plan: PlanSummary; current: boole
           borderWidth: premium ? 2 : 1,
         },
       ]}>
-      {premium ? (
+      {recommended ? (
         <View style={[styles.ribbon, { backgroundColor: colors.primaryDeep }]}>
           <Ionicons name="star" size={12} color={colors.onPrimary} />
           <AppText variant="label" color="onPrimary">
@@ -137,7 +151,7 @@ function PlanCard({ plan, current, action }: { plan: PlanSummary; current: boole
         </View>
       ) : null}
       <View style={styles.row}>
-        <PlanBadge code={plan.code} name={plan.name} />
+        <PlanBadge code={planTier(plan)} name={plan.name} />
         {current ? (
           <View style={[styles.currentTag, { backgroundColor: colors.successSoft }]}>
             <AppText variant="label" color="success">

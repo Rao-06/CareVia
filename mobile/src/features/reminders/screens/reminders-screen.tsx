@@ -21,6 +21,8 @@ import { SwitchRow } from '@/components/ui/switch-row';
 import { openCallScreen } from '@/features/call-reminder/logic/open-call-screen';
 import { PlanBadge } from '@/features/plan/components/plan-badge';
 import { PremiumRequiredNotice } from '@/features/plan/components/premium-required-notice';
+import { useAuth } from '@/features/auth/context/auth-provider';
+import { isCaregiverAccount } from '@/features/auth/types';
 import { usePlan } from '@/features/plan/context/plan-provider';
 import { describeUpcoming } from '@/features/schedules/logic/describe-schedule';
 import { radius, spacing, useAppTheme } from '@/theme';
@@ -80,7 +82,10 @@ export function RemindersScreen() {
   const [testAlarmProblem, setTestAlarmProblem] = useState<string | null>(null);
   const [now] = useState(() => new Date());
   const granted = permission.status === 'granted';
-  const callsAllowed = usePlan().can('callReminders');
+  const { can, plansEnabled } = usePlan();
+  const callsAllowed = can('callReminders');
+  // Caregiver accounts have no plans, so no Premium call reminders either.
+  const caregiver = isCaregiverAccount(useAuth().session?.user);
 
   const sendTest = async () => {
     try {
@@ -187,13 +192,14 @@ export function RemindersScreen() {
       {/* Server: reminder emails (only with a Carevia server) */}
       <EmailRemindersCard />
 
-      {/* Premium: simulated call reminder (demo) */}
+      {/* Premium: simulated call reminder (demo). Not for caregiver accounts. */}
+      {caregiver ? null : (
       <GlassCard>
         <View style={styles.titleRow}>
           <AppText variant="heading" style={styles.flex}>
             Call reminders
           </AppText>
-          <PlanBadge code="premium" />
+          {plansEnabled ? <PlanBadge code="premium" /> : null}
         </View>
         <AppText variant="caption" color="textSecondary">
           DEMO · SIMULATED. Carevia shows a call screen inside the app. It does not make real phone calls.
@@ -221,6 +227,7 @@ export function RemindersScreen() {
           <PremiumRequiredNotice message="Call reminders are a Premium feature. Your normal reminders keep working on every plan." />
         )}
       </GlassCard>
+      )}
 
       {/* Android exact timing */}
       {granted && settings.enabled && exactAlarm && !exactAlarm.granted ? (

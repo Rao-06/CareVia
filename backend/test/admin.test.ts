@@ -1014,7 +1014,7 @@ try {
     const r = expect(await acct('GET', '/admin/system'), 200);
     assert.equal(r.database.connected, true);
     assert.equal(r.database.upToDate, true);
-    assert.deepEqual(r.database.schema.map((x: { file: string }) => x.file), ['01-schema.sql', '02-admin.sql', '03-account-status.sql', '04-plans.sql', '05-subscriptions.sql', '06-plan-benefits.sql', '07-payment-requests.sql', '08-email.sql', '09-email-verification.sql', '10-caregiver-accounts.sql']);
+    assert.deepEqual(r.database.schema.map((x: { file: string }) => x.file), ['01-schema.sql', '02-admin.sql', '03-account-status.sql', '04-plans.sql', '05-subscriptions.sql', '06-plan-benefits.sql', '07-payment-requests.sql', '08-email.sql', '09-email-verification.sql', '10-caregiver-accounts.sql', '11-leave-requests-and-admin-reset.sql', '12-account-change-undo.sql', '13-plan-offers-and-free-mode.sql', '14-account-deletion-grace.sql']);
     assert.equal(r.server.version, '1.0.0');
     assert.deepEqual([r.security.sessionHours, r.security.idleMinutes, r.security.secureCookie, r.security.minPasswordLength], [8, 30, false, 12]);
     assert.deepEqual(r.features, { prescriptionReading: false, prescriptionReadingProvider: null, planLimitsEnforced: true, paymentGateway: false });
@@ -1122,6 +1122,67 @@ try {
     assert.equal((await send({ method: 'bank_transfer', transactionId: 'MZ 7781/22' })).status, 201);
   });
 
+  await check('plans: super admins add, edit, hide and delete Premium offers; turning plans off makes everything free', async () => {
+    const omar = await register('Omar Farooq', 'omar@example.com');
+    const asOmar = (method: string, url: string) => call(method, url, { at: app, bearer: omar.token, csrf: false });
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const send = async (fields: Record<string, string>) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      form.append('photo', new Blob([new Uint8Array(PNG)], { type: 'image/png' }), 'receipt.png');
+      const res = await fetch(`${app}/plan/payment-requests`, { method: 'POST', headers: { authorization: `Bearer ${omar.token}` }, body: form });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const yearly = { name: 'Premium Yearly', description: 'A whole year of every Premium feature.', priceMinor: 499_900, currency: 'PKR', periodMonths: 12 };
+
+    expect(await plain('POST', '/admin/plans', yearly), 403);
+    const made = expect(await sup('POST', '/admin/plans', yearly), 201);
+    assert.deepEqual([made.code, made.tier, made.active, made.deletable], ['premium-yearly', 'premium', true, true]);
+    assert.equal(expect(await sup('POST', '/admin/plans', yearly), 409).error.code, 'duplicate_plan_name');
+    expect(await sup('POST', '/admin/plans', { ...yearly, name: 'No price' , priceMinor: undefined }), 400);
+    assert.equal((await audit('plan.create')).length, 1);
+
+    // The app lists it next to Premium, and a patient can pay for it.
+    const listed = expect(await asOmar('GET', '/plan'), 200).plans;
+    const offer = listed.find((p: { code: string }) => p.code === 'premium-yearly');
+    assert.deepEqual([offer.tier, offer.price], ['premium', { amountMinor: 499_900, currency: 'PKR', periodMonths: 12 }]);
+    assert.equal((await send({ method: 'easypaisa', transactionId: 'EP-90001', planCode: 'no-such-plan' })).body.error.code, 'plan_not_found');
+    const sent = await send({ method: 'easypaisa', transactionId: 'EP-90001', planCode: 'premium-yearly' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const request = expect(await plain('GET', '/admin/payment-requests'), 200).requests.find((r: { id: string }) => r.id === sent.body.id);
+    assert.deepEqual([request.plan.code, request.plan.name, request.plan.priceMinor, request.plan.periodDays], ['premium-yearly', 'Premium Yearly', 499_900, 360]);
+
+    // Someone asked to pay for it: it can be hidden, not deleted.
+    assert.equal(expect(await sup('DELETE', '/admin/plans/premium-yearly'), 409).error.code, 'plan_in_use');
+    assert.equal(expect(await sup('PATCH', '/admin/plans/premium-yearly', { active: false }), 200).active, false);
+    assert.ok(!expect(await asOmar('GET', '/plan'), 200).plans.some((p: { code: string }) => p.code === 'premium-yearly'), 'hidden offers are not shown');
+    expect(await sup('PATCH', '/admin/plans/premium-yearly', { active: true }), 200);
+
+    // An unused offer can be deleted; Basic and the main Premium plan can't.
+    const trial = expect(await sup('POST', '/admin/plans', { ...yearly, name: 'Premium Trial', priceMinor: 9_900, periodMonths: 1 }), 201);
+    expect(await plain('DELETE', `/admin/plans/${trial.code}`), 403);
+    expect(await sup('DELETE', `/admin/plans/${trial.code}`), 204);
+    expect(await sup('DELETE', `/admin/plans/${trial.code}`), 404);
+    assert.equal(expect(await sup('DELETE', '/admin/plans/premium'), 409).error.code, 'main_plan');
+    expect(await sup('DELETE', '/admin/plans/basic'), 409);
+    expect(await sup('PATCH', '/admin/plans/basic', { active: false }), 409);
+    assert.equal((await audit('plan.delete')).length, 1);
+
+    // Plans off: everyone gets every feature free, and nothing can be paid for.
+    assert.equal(expect(await sup('GET', '/admin/plans'), 200).plansEnabled, true);
+    expect(await plain('PUT', '/admin/plans/settings', { plansEnabled: false }), 403);
+    assert.equal(expect(await sup('PUT', '/admin/plans/settings', { plansEnabled: false }), 200).plansEnabled, false);
+    const free = expect(await asOmar('GET', '/plan'), 200).plan;
+    assert.deepEqual([free.plansEnabled, free.features], [false, { prescriptionReading: true, callReminders: true }]);
+    await db.query(`UPDATE payment_requests SET status = 'rejected', reviewed_at = now(), review_note = 'test cleanup' WHERE id = $1`, [sent.body.id]);
+    assert.equal((await send({ method: 'easypaisa', transactionId: 'EP-90002' })).body.error.code, 'plans_off');
+    assert.equal((await audit('plan.plans_off')).length, 1);
+    expect(await sup('PUT', '/admin/plans/settings', { plansEnabled: true }), 200);
+    const back = expect(await asOmar('GET', '/plan'), 200).plan;
+    assert.deepEqual([back.plansEnabled, back.features.prescriptionReading], [true, false]);
+  });
+
   await check('with email set up, admin sign-in needs the password and then a code emailed to the admin', async () => {
     const sent: OutgoingEmail[] = [];
     const mailer: Mailer = { configured: true, async send(e) { sent.push(e); return { messageId: null }; } };
@@ -1145,6 +1206,49 @@ try {
     expect(await call('GET', '/admin/auth/me', { at: otpBase, cookie }), 200);
     expect(await verify(first.challengeId, code), 400);
     assert.equal((await audit('admin.login')).at(-1)?.result, 'success');
+  });
+
+  await check('forgot password: a code by email sets a new password and ends every session; unknown emails get the same answer', async () => {
+    const sent: OutgoingEmail[] = [];
+    const mailer: Mailer = { configured: true, async send(e) { sent.push(e); return { messageId: null }; } };
+    const at = await start(baseConfig, mailer);
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    const oldCookie = cookieFrom(await call('POST', '/admin/auth/login', { at: app, json: { email: 'plain@carevia.test', password: PASSWORD } }));
+
+    assert.deepEqual(expect(await call('POST', '/admin/auth/password-reset', { at, json: { email: 'nobody@carevia.test' } }), 202).ok, true);
+    await settle();
+    assert.equal(sent.length, 0, 'no email for an unknown address, same answer');
+    expect(await call('POST', '/admin/auth/password-reset', { at, json: { email: 'PLAIN@carevia.test' } }), 202);
+    await settle();
+    assert.equal(sent.at(-1)!.to, 'plain@carevia.test');
+    const code = /Your reset code: (\d{6})/.exec(sent.at(-1)!.text)![1]!;
+    const confirm = (c: string, newPassword = 'a-brand-new-password-1') =>
+      call('POST', '/admin/auth/password-reset/confirm', { at, json: { email: 'plain@carevia.test', code: c, newPassword } });
+    assert.equal(expect(await confirm(code === '000000' ? '111111' : '000000'), 400).error.code, 'invalid_reset_code');
+    expect(await confirm(code, 'short'), 400);
+    expect(await confirm(code), 200);
+    expect(await confirm(code), 400);
+    expect(await call('GET', '/admin/auth/me', { at: app, cookie: oldCookie }), 401);
+    expect(await call('POST', '/admin/auth/login', { at, json: { email: 'plain@carevia.test', password: PASSWORD } }), 401);
+    const actions = (await audit('admin.password_reset')).map((r: any) => r.result);
+    assert.deepEqual([actions.includes('failure'), actions.includes('success')], [true, true]);
+
+    // The owner is emailed a "This wasn't me" link; it undoes the change and ends every session.
+    await settle();
+    const changed = sent.at(-1)!;
+    assert.equal(changed.subject, 'Your Carevia password was changed');
+    const token = /\/account\/secure\/([\w-]+)/.exec(changed.text)![1]!;
+    const pageAt = `${at}/account/secure/${token}`;
+    const post = (p: string, r = p) =>
+      fetch(pageAt, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ newPassword: p, repeat: r }) });
+    assert.equal((await post('only-eleven')).status, 400, 'admins need at least 12 characters');
+    assert.equal((await post('the-owners-own-password')).status, 200);
+    assert.equal((await post('the-owners-own-password')).status, 410, 'works once');
+    expect(await call('POST', '/admin/auth/login', { at, json: { email: 'plain@carevia.test', password: 'a-brand-new-password-1' } }), 401);
+    assert.equal((await audit('admin.password_change_undone')).length, 1);
+
+    const noEmail = await start(baseConfig);
+    expect(await call('POST', '/admin/auth/password-reset', { at: noEmail, json: { email: 'plain@carevia.test' } }), 501);
   });
 
   await check('admin sign-in is rate-limited', async () => {

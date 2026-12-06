@@ -5,6 +5,9 @@ import {
   CheckCircle2,
   CircleDashed,
   Crown,
+  Eye,
+  EyeOff,
+  Gift,
   HelpCircle,
   Info,
   Leaf,
@@ -21,16 +24,20 @@ import { PageHeader } from '@/components/header/page-header';
 import { Badge, Button, Card, ConfirmDialog, Drawer, Field, IconButton, Input, PlanBadge, Select, Textarea } from '@/components/ui';
 import { useCurrentAdmin } from '@/features/auth/admin-session';
 import {
+  createPlan,
+  deletePlan,
   getPlans,
   periodLabel,
   periodName,
   planStatus,
+  setPlansEnabled,
   updatePlan,
   type FeatureAvailability,
   type Plan,
   type PlansResponse,
   type PlanUpdate,
 } from '@/features/plans/api';
+import { usePlansMode } from '@/features/plans/plans-mode';
 import { useApiResource } from '@/hooks/use-api-resource';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { cn } from '@/utils/cn';
@@ -45,6 +52,7 @@ function AvailabilityBadge({ availability }: { availability: FeatureAvailability
 }
 
 function StatusBadge({ plan }: { plan: Plan }) {
+  if (!plan.active) return <Badge tone="neutral" icon={<EyeOff />}>Hidden</Badge>;
   const status = planStatus(plan);
   if (status === 'free') return <Badge tone="success">Active · free</Badge>;
   if (status === 'on_sale') return <Badge tone="success">Ready to sell</Badge>;
@@ -72,11 +80,23 @@ function SectionLabel({ children }: { children: ReactNode }) {
 
 /* ---------- Overview card ---------- */
 
-function PlanCard({ plan, canEdit, onEdit }: { plan: Plan; canEdit: boolean; onEdit: () => void }) {
-  const premium = plan.code === 'premium';
+function PlanCard({
+  plan,
+  canEdit,
+  onEdit,
+  onToggleShown,
+  onDelete,
+}: {
+  plan: Plan;
+  canEdit: boolean;
+  onEdit: () => void;
+  onToggleShown: () => void;
+  onDelete: () => void;
+}) {
+  const premium = plan.tier === 'premium';
   const status = planStatus(plan);
   return (
-    <Card className={cn('flex flex-col overflow-hidden', premium && 'ring-2 ring-emerald/40')}>
+    <Card className={cn('flex flex-col overflow-hidden', premium && plan.active && 'ring-2 ring-emerald/40', !plan.active && 'opacity-80')}>
       {/* Header band: Premium deep green, Basic mint, so the two are told apart at a glance. */}
       <div className={cn('px-6 pt-6 pb-5', premium ? 'bg-gradient-to-br from-primary-deep to-primary text-white' : 'bg-mint/70 text-ink')}>
         <div className="flex items-start justify-between gap-3">
@@ -88,10 +108,12 @@ function PlanCard({ plan, canEdit, onEdit }: { plan: Plan; canEdit: boolean; onE
             </span>
             <div className="min-w-0">
               <h2 className="truncate text-xl font-extrabold tracking-tight">{plan.name}</h2>
-              <p className={cn('text-xs font-semibold', premium ? 'text-white/70' : 'text-ink-secondary')}>{premium ? 'Paid plan' : 'Free plan'}</p>
+              <p className={cn('text-xs font-semibold', premium ? 'text-white/70' : 'text-ink-secondary')}>
+                {premium ? (plan.main ? 'Paid plan · main Premium offer' : 'Paid plan · extra Premium offer') : 'Free plan'}
+              </p>
             </div>
           </div>
-          <PlanBadge plan={plan.code} />
+          <PlanBadge plan={plan.tier} />
         </div>
         <div className="mt-5">
           {plan.free ? (
@@ -124,7 +146,7 @@ function PlanCard({ plan, canEdit, onEdit }: { plan: Plan; canEdit: boolean; onE
           <Fact label="Status">
             <StatusBadge plan={plan} />
           </Fact>
-          <Fact label={premium ? 'Subscribers now' : 'Accounts now'}>
+          <Fact label={premium ? (plan.main ? 'All Premium now' : 'On this offer now') : 'Accounts now'}>
             <span className="inline-flex items-center gap-1.5">
               <Users aria-hidden="true" className="size-3.5 text-emerald" />
               {plan.accounts === null ? 'Not available' : formatNumber(plan.accounts)}
@@ -172,9 +194,26 @@ function PlanCard({ plan, canEdit, onEdit }: { plan: Plan; canEdit: boolean; onE
             {plan.updatedBy ? `Last changed ${formatDateTime(plan.updatedAt)} by ${plan.updatedBy.name || plan.updatedBy.email}` : 'Not changed since setup'}
           </p>
           {canEdit ? (
-            <Button variant={premium ? 'primary' : 'secondary'} size="sm" icon={<Pencil />} onClick={onEdit} aria-label={`Edit the ${plan.name} plan`}>
-              Edit plan
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {premium ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={plan.active ? <EyeOff /> : <Eye />}
+                  onClick={onToggleShown}
+                  aria-label={`${plan.active ? 'Hide' : 'Show'} the ${plan.name} plan in the app`}>
+                  {plan.active ? 'Hide' : 'Show'}
+                </Button>
+              ) : null}
+              {plan.deletable ? (
+                <Button variant="secondary" size="sm" icon={<Trash2 />} onClick={onDelete} aria-label={`Delete the ${plan.name} plan`} className="text-danger">
+                  Delete
+                </Button>
+              ) : null}
+              <Button variant={premium ? 'primary' : 'secondary'} size="sm" icon={<Pencil />} onClick={onEdit} aria-label={`Edit the ${plan.name} plan`}>
+                Edit plan
+              </Button>
+            </div>
           ) : null}
         </div>
       </div>
@@ -207,7 +246,7 @@ const toForm = (plan: Plan): FormState => ({
   benefits: plan.benefits ?? [],
 });
 
-function validate(plan: Plan, form: FormState, max: number): FormErrors {
+function validate(plan: Plan, form: FormState, max: number, creating = false): FormErrors {
   const e: FormErrors = {};
   const name = form.name.trim();
   if (name.length < 2) e.name = 'Use at least 2 characters.';
@@ -221,6 +260,8 @@ function validate(plan: Plan, form: FormState, max: number): FormErrors {
     else if (!price && plan.priceMinor !== null) e.price = 'A price that has been set can be changed, but not removed.';
     else if (!price && form.periodMonths) e.price = 'Enter the price for this period.';
     if (price && !form.periodMonths) e.periodMonths = 'Choose how long one payment lasts.';
+    if (creating && !price) e.price = 'A new offer needs a price.';
+    if (creating && !form.periodMonths) e.periodMonths = 'Choose how long one payment lasts.';
   }
   const seen = new Map<string, number>();
   const benefitErrors: Record<number, string> = {};
@@ -261,7 +302,20 @@ function describeChanges(plan: Plan, update: PlanUpdate): { lines: string[]; ris
   return { lines, risky, currencyChanged: update.currency !== undefined };
 }
 
-function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; options: PlansResponse; onClose: () => void; onSaved: (p: Plan) => void }) {
+function EditPlanDrawer({
+  plan,
+  options,
+  creating = false,
+  onClose,
+  onSaved,
+}: {
+  plan: Plan;
+  options: PlansResponse;
+  /** Adding a new Premium offer instead of editing one. */
+  creating?: boolean;
+  onClose: () => void;
+  onSaved: (p: Plan) => void;
+}) {
   const [form, setForm] = useState<FormState>(() => toForm(plan));
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -305,7 +359,20 @@ function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; optio
   async function save(update: PlanUpdate) {
     setBusy(true);
     try {
-      onSaved(await updatePlan(plan.code, update));
+      if (creating) {
+        onSaved(
+          await createPlan({
+            name: form.name.trim(),
+            description: form.description.trim(),
+            benefits: form.benefits.map((b) => b.trim()),
+            priceMinor: Math.round(Number(form.price.trim()) * 10 ** minorDigits(form.currency)),
+            currency: form.currency,
+            periodMonths: Number(form.periodMonths),
+          }),
+        );
+      } else {
+        onSaved(await updatePlan(plan.code, update));
+      }
     } finally {
       setBusy(false);
     }
@@ -313,16 +380,16 @@ function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; optio
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const found = validate(plan, form, max);
+    const found = validate(plan, form, max, creating);
     setErrors(found);
     if (Object.keys(found).length) {
       setFormError('Please fix the highlighted fields.');
       return;
     }
     const update = buildUpdate();
-    if (!Object.keys(update).length) return onClose();
+    if (!creating && !Object.keys(update).length) return onClose();
     const summary = describeChanges(plan, update);
-    if (summary.risky) {
+    if (!creating && summary.risky) {
       setConfirming({ update, lines: summary.lines, currencyChanged: summary.currencyChanged });
       return;
     }
@@ -357,15 +424,19 @@ function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; optio
         open
         onClose={close}
         busy={busy}
-        title={`Edit the ${plan.name} plan`}
-        description="Changes apply from now on. Running subscriptions and recorded payments are never changed, and every save is recorded."
+        title={creating ? 'Add a Premium offer' : `Edit the ${plan.name} plan`}
+        description={
+          creating
+            ? 'A new way to buy Premium, such as “Premium Yearly”. It unlocks the same Premium features, with its own name, price, period and benefits. It shows in the app as soon as you save.'
+            : 'Changes apply from now on. Running subscriptions and recorded payments are never changed, and every save is recorded.'
+        }
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" form="edit-plan-form" loading={busy} disabled={!dirty}>
-              Save changes
+              {creating ? 'Add offer' : 'Save changes'}
             </Button>
           </>
         }>
@@ -378,7 +449,7 @@ function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; optio
 
           <fieldset className="flex flex-col gap-4">
             <legend className="mb-3 text-sm font-bold text-ink">Plan information</legend>
-            <Field label="Plan name" required error={errors.name} hint="Shown on this page. The rest of the dashboard keeps calling the plans Basic and Premium.">
+            <Field label="Plan name" required error={errors.name} hint={creating ? 'For example “Premium Yearly” or “Premium 6 months”. Shown in the app.' : 'Shown in the app and on this page.'}>
               {({ id, describedBy, invalid }) => (
                 <Input id={id} value={form.name} maxLength={40} onChange={(e) => set('name', e.target.value)} aria-describedby={describedBy} aria-invalid={invalid || undefined} autoComplete="off" />
               )}
@@ -579,13 +650,84 @@ function EditPlanDrawer({ plan, options, onClose, onSaved }: { plan: Plan; optio
   );
 }
 
+/* ---------- Plans on/off ---------- */
+
+function PlansSwitch({ enabled, canEdit, available, onChange }: { enabled: boolean; canEdit: boolean; available: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <Card className={cn('flex flex-col gap-4 p-5 sm:flex-row sm:items-center', !enabled && 'ring-2 ring-emerald/40')}>
+      <span
+        aria-hidden="true"
+        className={cn('grid size-11 shrink-0 place-items-center rounded-2xl [&_svg]:size-5', enabled ? 'bg-mint text-primary' : 'bg-primary text-white')}>
+        {enabled ? <Crown /> : <Gift />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 id="plans-switch-label" className="text-base font-extrabold text-ink">
+          {enabled ? 'Plans are on' : 'Plans are off: everything is free'}
+        </h2>
+        <p className="mt-0.5 text-sm text-ink-secondary">
+          {enabled
+            ? 'People use Basic for free and pay for Premium to unlock prescription reading and call reminders.'
+            : 'Every account can use every feature, including prescription reading and call reminders, without paying. The app hides plans, prices and Premium labels, and no payments can be sent.'}
+        </p>
+        {!available ? (
+          <p className="mt-1 text-xs font-semibold text-warning">
+            Needs a database update first: run <span className="font-mono">db/13-plan-offers-and-free-mode.sql</span>.
+          </p>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-labelledby="plans-switch-label"
+        disabled={!canEdit || !available}
+        onClick={() => onChange(!enabled)}
+        title={canEdit ? undefined : 'Only a super administrator can change this.'}
+        className={cn(
+          'focus-ring relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+          enabled ? 'bg-primary' : 'bg-line-strong',
+        )}>
+        <span className={cn('inline-block size-6 rounded-full bg-white shadow transition-transform', enabled ? 'translate-x-7' : 'translate-x-1')} />
+        <span className="sr-only">Plans</span>
+      </button>
+    </Card>
+  );
+}
+
 /* ---------- Page ---------- */
 
+/** A blank Premium offer for the "Add" drawer, with the Premium features shown read-only. */
+const blankOffer = (plans: Plan[]): Plan => {
+  const premium = plans.find((p) => p.code === 'premium');
+  return {
+    code: '',
+    tier: 'premium',
+    main: false,
+    name: '',
+    description: '',
+    free: false,
+    active: true,
+    priceMinor: null,
+    currency: premium?.currency ?? 'PKR',
+    periodMonths: null,
+    features: premium?.features ?? [],
+    benefits: [],
+    accounts: null,
+    accountsUnavailableReason: null,
+    paymentRequests: 0,
+    deletable: false,
+    updatedAt: new Date().toISOString(),
+    updatedBy: null,
+  };
+};
+
+type Confirm = { kind: 'switch'; next: boolean } | { kind: 'hide'; plan: Plan } | { kind: 'delete'; plan: Plan };
+
 /**
- * Plans: Basic and Premium side by side (price, status, subscribers,
- * benefits and what the app includes), and a side panel to edit them. Super
- * administrators only; the backend enforces that, checks every value and
- * records every change.
+ * Plans: Basic and every Premium offer (price, status, subscribers, benefits
+ * and what the app includes), a switch that turns plans off so everything is
+ * free, and side panels to add and edit offers. Super administrators only for
+ * changes; the backend enforces that, checks every value and records every change.
  */
 export function PlansPage() {
   const meta = usePageMeta();
@@ -594,7 +736,27 @@ export function PlansPage() {
   const load = useCallback((signal: AbortSignal) => getPlans(signal), []);
   const { state, reload } = useApiResource(load);
   const [editing, setEditing] = useState<Plan | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const canEdit = admin.role === 'super_admin';
+  const plansMode = usePlansMode();
+
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    try {
+      await work();
+      toast.show(done);
+      reload(true);
+      // The sidebar and other pages hide or show plan sections to match.
+      plansMode.refresh();
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : 'That didn’t work. Please try again.', 'error');
+    } finally {
+      setConfirm(null);
+    }
+  };
+
+  const toggleShown = (plan: Plan) =>
+    plan.active ? setConfirm({ kind: 'hide', plan }) : run(() => updatePlan(plan.code, { active: true }), `${plan.name} is shown in the app again.`);
 
   return (
     <div className="flex flex-col gap-6">
@@ -610,9 +772,43 @@ export function PlansPage() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
+          <PlansSwitch
+            enabled={state.data.plansEnabled}
+            canEdit={canEdit}
+            available={state.data.offersAvailable}
+            onChange={(next) => setConfirm({ kind: 'switch', next })}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-secondary">
+              {state.data.plans.filter((p) => p.tier === 'premium').length} Premium offer
+              {state.data.plans.filter((p) => p.tier === 'premium').length === 1 ? '' : 's'}. Every offer unlocks the same Premium features.
+            </p>
+            {canEdit && state.data.offersAvailable ? (
+              <Button
+                icon={<Plus />}
+                onClick={() => setCreating(true)}
+                disabled={state.data.plans.filter((p) => p.tier === 'premium').length >= state.data.maxOffers}
+                title={
+                  state.data.plans.filter((p) => p.tier === 'premium').length >= state.data.maxOffers
+                    ? `At most ${state.data.maxOffers} Premium offers.`
+                    : undefined
+                }>
+                Add Premium offer
+              </Button>
+            ) : null}
+          </div>
+
+          <div className={cn('grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2', !state.data.plansEnabled && 'opacity-70')}>
             {state.data.plans.map((p) => (
-              <PlanCard key={p.code} plan={p} canEdit={canEdit} onEdit={() => setEditing(p)} />
+              <PlanCard
+                key={p.code}
+                plan={p}
+                canEdit={canEdit}
+                onEdit={() => setEditing(p)}
+                onToggleShown={() => toggleShown(p)}
+                onDelete={() => setConfirm({ kind: 'delete', plan: p })}
+              />
             ))}
           </div>
 
@@ -620,13 +816,22 @@ export function PlansPage() {
             <p className="flex items-start gap-2">
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-info" />
               <span>
-                <strong className="text-ink">Editing a plan</strong> only affects what happens next. Running Premium subscriptions keep their end dates, and recorded payments never change.
+                <strong className="text-ink">Editing a plan</strong> only affects what happens next. Running Premium subscriptions keep their end dates, and
+                recorded payments never change.
+              </span>
+            </p>
+            <p className="flex items-start gap-2">
+              <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-info" />
+              <span>
+                <strong className="text-ink">Hiding or deleting an offer</strong> stops new payments for it. Someone who already has Premium keeps it until it
+                ends. An offer people asked to pay for can only be hidden, so its history stays.
               </span>
             </p>
             <p className="flex items-start gap-2">
               <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-info" />
               <span>
-                <strong className="text-ink">{canEdit ? 'You can edit plans.' : 'Only a super administrator can edit plans.'}</strong> The server checks this, and every change is recorded.
+                <strong className="text-ink">{canEdit ? 'You can change plans.' : 'Only a super administrator can change plans.'}</strong> The server checks
+                this, and every change is recorded in the audit log.
               </span>
             </p>
             {state.data.limitsNote ? (
@@ -639,18 +844,64 @@ export function PlansPage() {
             ) : null}
           </Card>
 
-          {editing ? (
+          {editing || creating ? (
             <EditPlanDrawer
-              plan={editing}
+              plan={editing ?? blankOffer(state.data.plans)}
+              creating={creating}
               options={state.data}
-              onClose={() => setEditing(null)}
-              onSaved={(saved) => {
+              onClose={() => {
                 setEditing(null);
-                toast.show(`The ${saved.name} plan was saved.`);
+                setCreating(false);
+              }}
+              onSaved={(saved) => {
+                toast.show(creating ? `${saved.name} was added and is shown in the app.` : `The ${saved.name} plan was saved.`);
+                setEditing(null);
+                setCreating(false);
                 reload(true);
               }}
             />
           ) : null}
+
+          <ConfirmDialog
+            open={confirm !== null}
+            onCancel={() => setConfirm(null)}
+            tone={confirm?.kind === 'delete' || (confirm?.kind === 'switch' && !confirm.next) ? 'danger' : 'primary'}
+            title={
+              confirm?.kind === 'switch'
+                ? confirm.next
+                  ? 'Turn plans back on?'
+                  : 'Turn plans off and make everything free?'
+                : confirm?.kind === 'hide'
+                  ? `Hide ${confirm.plan.name}?`
+                  : confirm?.kind === 'delete'
+                    ? `Delete ${confirm.plan.name}?`
+                    : ''
+            }
+            confirmLabel={
+              confirm?.kind === 'switch' ? (confirm.next ? 'Turn plans on' : 'Make everything free') : confirm?.kind === 'hide' ? 'Hide offer' : 'Delete offer'
+            }
+            message={
+              confirm?.kind === 'switch'
+                ? confirm.next
+                  ? 'Basic accounts lose prescription reading and call reminders again, and the app shows plans and prices. People with Premium keep it.'
+                  : 'Every account gets every feature for free straight away. The app hides plans, prices and Premium labels, and no payments can be sent. Running subscriptions and payments stay recorded, and you can turn plans back on at any time.'
+                : confirm?.kind === 'hide'
+                  ? 'It disappears from the app and can’t be bought. Anyone who already paid keeps Premium until it ends. You can show it again later.'
+                  : confirm?.kind === 'delete'
+                    ? 'Nobody has asked to pay for this offer, so it can be removed for good.'
+                    : null
+            }
+            onConfirm={async () => {
+              if (!confirm) return;
+              if (confirm.kind === 'switch') {
+                await run(() => setPlansEnabled(confirm.next), confirm.next ? 'Plans are on again.' : 'Plans are off. Everything is free for everyone.');
+              } else if (confirm.kind === 'hide') {
+                await run(() => updatePlan(confirm.plan.code, { active: false }), `${confirm.plan.name} is hidden from the app.`);
+              } else {
+                await run(() => deletePlan(confirm.plan.code), `${confirm.plan.name} was deleted.`);
+              }
+            }}
+          />
         </>
       )}
     </div>

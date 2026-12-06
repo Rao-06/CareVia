@@ -108,6 +108,19 @@ const ACTIONS: Record<string, ActionInfo> = {
   },
   "admin.logout": { label: "Signed out", icon: LogOut },
   "admin.password_change": { label: "Changed their password", icon: KeyRound },
+  "admin.password_reset_request": {
+    label: "Asked for a password reset code",
+    icon: KeyRound,
+  },
+  "admin.password_change_undone": {
+    label: "Undid a password change (“This wasn’t me”)",
+    icon: KeyRound,
+  },
+  "admin.password_reset": {
+    label: "Reset their password by email",
+    failedLabel: "Password reset failed",
+    icon: KeyRound,
+  },
   "admin.profile_update": {
     label: "Updated their admin profile",
     icon: UserCog,
@@ -135,6 +148,10 @@ const ACTIONS: Record<string, ActionInfo> = {
     icon: Receipt,
   },
   "plan.update": { label: "Changed a plan", icon: Layers },
+  "plan.create": { label: "Added a Premium offer", icon: Layers },
+  "plan.delete": { label: "Deleted a Premium offer", icon: Trash2 },
+  "plan.plans_off": { label: "Turned plans off (everything free)", icon: Layers },
+  "plan.plans_on": { label: "Turned plans back on", icon: Layers },
   "report.export": { label: "Exported a report", icon: FileDown },
 };
 
@@ -181,6 +198,9 @@ const DETAIL_LABELS: Record<string, string> = {
   sessionsEnded: "Devices signed out",
   caregiverConnectionsEnded: "Caregiver connections ended",
   endedEarly: "Ended early",
+  plansEnabled: "Plans on",
+  shownFrom: "Shown before",
+  shownTo: "Shown after",
   format: "Format",
   from: "From",
   to: "To",
@@ -191,7 +211,7 @@ const REASONS: Record<string, string> = {
   unknown_email: "No admin account with this email",
   account_disabled: "Admin account is disabled",
   code_email_failed: "The sign-in code email could not be sent",
-  wrong_code: "Wrong sign-in code",
+  wrong_code: "Wrong code from the email",
   wrong_current_password: "Current password was wrong",
   email_in_use: "That email is used by another account",
 };

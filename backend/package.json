@@ -6,7 +6,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx test/api.test.ts && tsx test/admin.test.ts && tsx test/gemini-reader.test.ts",
+    "test": "tsx test/api.test.ts && tsx test/admin.test.ts && tsx test/gemini-reader.test.ts && tsx test/system-flow.test.ts",
     "admin:create": "tsx src/scripts/create-admin.ts"
   },
   "dependencies": {

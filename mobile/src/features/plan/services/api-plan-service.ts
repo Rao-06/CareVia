@@ -21,7 +21,11 @@ export const apiPlanService: PlanService = {
 
   async submitPayment(_userId, input) {
     return apiRequest<PaymentRequest>('POST', '/plan/payment-requests', {
-      form: photoFormData(input.screenshotUri, { method: input.method, transactionId: input.transactionId.trim() }),
+      form: photoFormData(input.screenshotUri, {
+        method: input.method,
+        transactionId: input.transactionId.trim(),
+        ...(input.planCode ? { planCode: input.planCode } : {}),
+      }),
     });
   },
 };

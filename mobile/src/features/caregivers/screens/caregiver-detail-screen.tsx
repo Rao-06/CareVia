@@ -34,7 +34,7 @@ import { formatDateTime, formatInviteCode, inviteShareMessage } from '../utils/f
 export function CaregiverDetailScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, myCaregivers, actor, updatePermissions, updateDetails, revoke } = useCare();
+  const { state, myCaregivers, actor, updatePermissions, updateDetails, revoke, approveLeave, declineLeave } = useCare();
   const link = myCaregivers.find((l) => l.id === id);
 
   const [draft, setDraft] = useState<CarePermissions | null>(null);
@@ -129,6 +129,28 @@ export function CaregiverDetailScreen() {
     }
   };
 
+  const leaveRequested = link.status === 'active' && Boolean(link.leaveRequestedAt);
+  const answerLeave = async (approve: boolean) => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      if (approve) await approveLeave(link.id);
+      else await declineLeave(link.id);
+      setDraft(null);
+      setHistoryVersion((n) => n + 1);
+      setMessage({
+        tone: 'success',
+        text: approve
+          ? `${link.caregiverName} is no longer your caregiver. We let them know by email.`
+          : `We asked ${link.caregiverName} to keep helping.`,
+      });
+    } catch (error) {
+      setMessage({ tone: 'danger', text: toCareErrorMessage(error) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const detailsErrors = details ? validateCaregiverDetails(details) : {};
   const saveDetails = async () => {
     if (!details || Object.keys(detailsErrors).length > 0) return;
@@ -198,6 +220,31 @@ export function CaregiverDetailScreen() {
           />
         ) : null}
       </GlassCard>
+
+      {leaveRequested ? (
+        <GlassCard>
+          <View style={styles.requestHead}>
+            <Ionicons name="exit-outline" size={ICON_SIZE.md} color={colors.warning} />
+            <AppText variant="heading" style={styles.flex}>
+              {link.caregiverName} wants to stop helping
+            </AppText>
+          </View>
+          <AppText color="textSecondary">
+            They asked on {formatDateTime(link.leaveRequestedAt!)}. Until you decide, they keep their access. If you
+            approve, they stop seeing your information straight away.
+          </AppText>
+          <View style={styles.requestActions}>
+            <GlassButton flex title="Approve" variant="danger" loading={saving} onPress={() => answerLeave(true)} />
+            <GlassButton
+              flex
+              title="Keep helping"
+              variant="outline"
+              disabled={saving}
+              onPress={() => answerLeave(false)}
+            />
+          </View>
+        </GlassCard>
+      ) : null}
 
       {link.status === 'pending' && link.inviteCode ? (
         <GlassCard>
@@ -362,5 +409,14 @@ const styles = StyleSheet.create({
   },
   actions: {
     gap: spacing.xs,
+  },
+  requestHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  requestActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
 });

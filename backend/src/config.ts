@@ -55,6 +55,17 @@ const schema = z.object({
     .pipe(z.email('EMAIL_FROM must be an email address.').optional()),
   /** The sender name people see. */
   EMAIL_FROM_NAME: z.string().trim().min(1).max(60).default('Carevia'),
+  /**
+   * Where people can open this server from, used for links in emails (e.g.
+   * "This wasn't me" after a password change), such as
+   * https://api.carevia.example or http://192.168.1.20:4000 on a home network.
+   * Empty: http://localhost:PORT, which only works on this computer.
+   */
+  PUBLIC_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim().replace(/\/+$/, '') : undefined))
+    .pipe(z.url({ protocol: /^https?$/, error: 'PUBLIC_URL must be an http(s) address.' }).optional()),
 
   // ----- Admin dashboard (all optional; defaults are in src/admin/session.ts) -----
   /** Longest an admin sign-in lasts, in hours. Default 8. */

@@ -189,6 +189,8 @@ async function patientUpcomingDoses(db: Queryable, patientUserId: string, now: D
   return all;
 }
 
+const withLeaveTables = <T>(run: () => Promise<T>) => withTables('11-leave-requests-and-admin-reset.sql', 'Asking to stop helping', run);
+
 const withSuggestionTables = <T>(run: () => Promise<T>) => withTables('10-caregiver-accounts.sql', 'Caregiver suggestions', run);
 
 type SuggestionRow = Record<string, unknown>;
@@ -213,6 +215,19 @@ const suggestNotesBody = z.object({ notes: z.string().trim().max(500).optional()
 
 export function careRoutes(db: Db, mailer: Mailer, uploads: Uploads): Router {
   const router = Router();
+
+  /** Best effort, in the background: a failed email never undoes a decision. */
+  async function emailTo(userId: string | null, subject: string, heading: string, paragraphs: string[], greeting: string) {
+    if (!mailer.configured || !userId) return;
+    const { rows } = await db.query<{ email: string }>(`SELECT email FROM users WHERE id = $1 AND status = 'active'`, [userId]);
+    if (!rows[0]) return;
+    const content = brandedEmail({ heading, paragraphs: [`Hello ${greeting},`, ...paragraphs] });
+    sendInBackground(mailer, { to: rows[0].email, subject, ...content }, 'Caregiver change');
+  }
+  const emailPatient = (link: CareLink, subject: string, paragraphs: string[]) =>
+    emailTo(link.patientUserId, subject, subject, paragraphs, link.patientName).catch(() => undefined);
+  const emailCaregiver = (link: CareLink, subject: string, paragraphs: string[]) =>
+    emailTo(link.caregiverUserId, subject, subject, paragraphs, link.caregiverName).catch(() => undefined);
 
   // ---------- Patient side ----------
 
@@ -339,6 +354,39 @@ export function careRoutes(db: Db, mailer: Mailer, uploads: Uploads): Router {
     res.json(link);
   });
 
+  /** Patient: approve a caregiver's request to stop helping. The connection ends. */
+  router.post('/links/:id/leave/approve', async (req, res) => {
+    const patient = currentUser(req);
+    const link = await db.transaction(async (tx) => {
+      const current = await ownLink(tx, patient, String(req.params.id));
+      if (current.status !== 'active' || !current.leaveRequestedAt) throw careError(409, 'There is no request to stop helping to approve.');
+      const next = await update(tx, current.id, `status = 'left', leave_requested_at = NULL`, []);
+      await logEvent(tx, next, 'left', `You approved ${next.caregiverName}’s request to stop helping. They no longer have access.`);
+      return next;
+    });
+    await emailCaregiver(link, `${link.patientName} approved your request`, [
+      `${link.patientName} approved your request to stop helping. You no longer see their information or get their reminders.`,
+    ]);
+    res.json(link);
+  });
+
+  /** Patient: ask the caregiver to keep helping. Nothing changes. */
+  router.post('/links/:id/leave/decline', async (req, res) => {
+    const patient = currentUser(req);
+    const link = await db.transaction(async (tx) => {
+      const current = await ownLink(tx, patient, String(req.params.id));
+      if (current.status !== 'active' || !current.leaveRequestedAt) throw careError(409, 'There is no request to stop helping.');
+      const next = await update(tx, current.id, `leave_requested_at = NULL`, []);
+      await logEvent(tx, next, 'leave_declined', `You asked ${next.caregiverName} to keep helping.`);
+      return next;
+    });
+    await emailCaregiver(link, `${link.patientName} would like you to keep helping`, [
+      `${link.patientName} asked you to keep helping with their medicines, so you are still their caregiver in Carevia.`,
+      'If you still want to stop, talk to them, and ask again in Carevia.',
+    ]);
+    res.json(link);
+  });
+
   router.get('/links/:id/events', async (req, res) => {
     const link = await ownLink(db, currentUser(req), String(req.params.id));
     const { rows } = await db.query(`SELECT * FROM care_events WHERE link_id = $1 ORDER BY at DESC, id`, [link.id]);
@@ -393,14 +441,38 @@ export function careRoutes(db: Db, mailer: Mailer, uploads: Uploads): Router {
     res.status(204).end();
   });
 
+  /**
+   * The caregiver asks to stop helping. The patient decides: the connection
+   * stays active (reminders and access included) until the patient approves,
+   * and the patient is told by email.
+   */
   router.post('/caring/:id/leave', async (req, res) => {
     const caregiver = currentUser(req);
-    await db.transaction(async (tx) => {
-      const link = await caregiverLink(tx, caregiver, String(req.params.id));
-      const next = await update(tx, link.id, `status = 'left'`, []);
-      await logEvent(tx, next, 'left', `${next.caregiverName} stopped being your caregiver.`);
+    const link = await db.transaction(async (tx) => {
+      const current = await caregiverLink(tx, caregiver, String(req.params.id));
+      if (current.leaveRequestedAt) return current;
+      const next = await withLeaveTables(() => update(tx, current.id, `leave_requested_at = now()`, []));
+      await logEvent(tx, next, 'leave_requested', `${next.caregiverName} asked to stop being your caregiver. It waits for your approval.`);
+      return next;
     });
-    res.status(204).end();
+    await emailPatient(link, `${link.caregiverName} wants to stop being your caregiver`, [
+      `${link.caregiverName} asked to stop helping you with your medicines in Carevia.`,
+      'Nothing changes until you decide. Open Carevia → Profile → Caregivers to approve it, or to ask them to keep helping.',
+    ]);
+    res.status(202).json(link);
+  });
+
+  /** The caregiver changes their mind before the patient decides. */
+  router.post('/caring/:id/leave/cancel', async (req, res) => {
+    const caregiver = currentUser(req);
+    const link = await db.transaction(async (tx) => {
+      const current = await caregiverLink(tx, caregiver, String(req.params.id));
+      if (!current.leaveRequestedAt) return current;
+      const next = await update(tx, current.id, `leave_requested_at = NULL`, []);
+      await logEvent(tx, next, 'leave_declined', `${next.caregiverName} decided to keep helping you.`);
+      return next;
+    });
+    res.json(link);
   });
 
   /** Everything the caregiver may see. Sections the patient has not shared are null and never queried. */

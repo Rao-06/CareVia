@@ -41,7 +41,10 @@ export const apiCareService: CareService = {
   previewInvite: (_caregiver, code) => call<InvitePreview>('POST', '/care/invites/preview', { code }),
   acceptInvite: (_caregiver, code) => call<CareLink>('POST', '/care/invites/accept', { code }),
   declineInvite: (_caregiver, code) => call<void>('POST', '/care/invites/decline', { code }),
-  leave: (_caregiver, linkId) => call<void>('POST', `/care/caring/${id(linkId)}/leave`),
+  leave: (_caregiver, linkId) => call<CareLink>('POST', `/care/caring/${id(linkId)}/leave`),
+  cancelLeave: (_caregiver, linkId) => call<CareLink>('POST', `/care/caring/${id(linkId)}/leave/cancel`),
+  approveLeave: (_patient, linkId) => call<CareLink>('POST', `/care/links/${id(linkId)}/leave/approve`),
+  declineLeave: (_patient, linkId) => call<CareLink>('POST', `/care/links/${id(linkId)}/leave/decline`),
   // The server uses its own clock and the patient's time zone for "today".
   getPatientView: (_caregiver, linkId) => call<PatientView>('GET', `/care/caring/${id(linkId)}/view`),
   recordDose: (_caregiver, linkId, doseId, action) =>

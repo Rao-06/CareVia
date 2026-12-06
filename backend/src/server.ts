@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPgDb } from './db.js';
 import { createMailer } from './email.js';
+import { startAccountDeletions } from './account-deletion.js';
 import { startReminderEmails } from './reminder-emails.js';
 
 let config: ReturnType<typeof loadConfig>;
@@ -75,6 +76,8 @@ if (mailer.configured && !emailTablesReady) {
   console.warn('[carevia] password reset and reminder emails need a database update: run db/08-email.sql.');
 }
 const stopReminderEmails = startReminderEmails(db, mailer);
+// Accounts deleted by their owners more than 10 days ago (db/14): free the email.
+const stopAccountDeletions = startAccountDeletions(db);
 
 // Express 5 passes a failed listen (e.g. the port is taken) to this callback.
 // Say so and stop, instead of printing "listening" and exiting silently.
@@ -95,6 +98,7 @@ const server = app.listen(config.PORT, (error?: Error) => {
 
 const shutdown = () => {
   stopReminderEmails();
+  stopAccountDeletions();
   server.close(() => {
     void db.close().finally(() => process.exit(0));
   });

@@ -13,11 +13,11 @@ import { changePassword, describeDevice, getSessions, getSystemInfo, revokeOther
 import { useApiResource } from '@/hooks/use-api-resource';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { useStoredState } from '@/hooks/use-stored-state';
-import { ApiError, ROLE_LABELS } from '@/services/api';
+import { ApiError, MIN_ADMIN_PASSWORD, ROLE_LABELS } from '@/services/api';
 import { cn } from '@/utils/cn';
 import { formatDateTime, formatMoney, formatRelative } from '@/utils/format';
 
-const MIN_PASSWORD = 12;
+const MIN_PASSWORD = MIN_ADMIN_PASSWORD;
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 /**
@@ -568,7 +568,7 @@ function PlanConfigCard() {
               <li key={p.code} className="flex flex-col gap-1 rounded-control bg-surface-sunken p-4 ring-1 ring-line">
                 <span className="flex items-center justify-between gap-2">
                   <span className="truncate font-bold text-ink">{p.name}</span>
-                  <PlanBadge plan={p.code} />
+                  <PlanBadge plan={p.tier} />
                 </span>
                 <span className="text-sm text-ink-secondary">
                   {p.free

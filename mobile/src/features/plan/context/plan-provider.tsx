@@ -17,6 +17,11 @@ interface PlanContextValue {
   /** True only when the plan has loaded and is Premium. */
   isPremium: boolean;
   /**
+   * False when Carevia turned plans off: everything is free, so plan cards,
+   * prices and upgrade messages are hidden. True while loading.
+   */
+  plansEnabled: boolean;
+  /**
    * Whether to offer a Premium-only feature. False until the plan has loaded
    * (fail closed). For showing the right screens only: the server checks
    * every Premium-only action again.
@@ -92,10 +97,21 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const plan = state.status === 'ready' ? state.plan : null;
   const plans = useMemo(() => (state.status === 'ready' ? state.plans : []), [state]);
   const can = useCallback((feature: PlanFeature) => Boolean(plan?.features[feature]), [plan]);
+  const plansEnabled = plan?.plansEnabled !== false;
 
   const value = useMemo<PlanContextValue>(
-    () => ({ state, plan, plans, isPremium: plan?.code === 'premium', can, mode: planService.mode, reload, setDemoPlan }),
-    [state, plan, plans, can, reload, setDemoPlan],
+    () => ({
+      state,
+      plan,
+      plans,
+      isPremium: plan?.code === 'premium',
+      plansEnabled,
+      can,
+      mode: planService.mode,
+      reload,
+      setDemoPlan,
+    }),
+    [state, plan, plans, plansEnabled, can, reload, setDemoPlan],
   );
 
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;

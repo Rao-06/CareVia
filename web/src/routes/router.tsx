@@ -5,6 +5,7 @@ import { handleFor, NAV_ITEMS, type RouteHandle } from '@/config/navigation';
 import { RedirectIfSignedIn, RequireAdmin } from '@/features/auth/guards';
 import { LoadingState } from '@/components/feedback';
 import { AdminLayout } from '@/layouts/admin-layout';
+import { ForgotPasswordPage } from '@/pages/auth/forgot-password-page';
 import { LoginPage } from '@/pages/auth/login-page';
 import { ComingSoonPage } from '@/pages/coming-soon-page';
 import { NotFoundPage } from '@/pages/errors/not-found-page';
@@ -88,6 +89,15 @@ export const router = createBrowserRouter([
         element: (
           <RedirectIfSignedIn>
             <LoginPage />
+          </RedirectIfSignedIn>
+        ),
+      },
+      {
+        path: '/forgot-password',
+        handle: { title: 'Reset password', crumbs: [] } satisfies RouteHandle,
+        element: (
+          <RedirectIfSignedIn>
+            <ForgotPasswordPage />
           </RedirectIfSignedIn>
         ),
       },

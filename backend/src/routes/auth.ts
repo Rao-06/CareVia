@@ -13,6 +13,8 @@ import { ApiError, conflict } from '../http/errors.js';
 import { createLimiter, rateLimit } from '../http/rate-limit.js';
 import { hashCode, MAX_CODE_ATTEMPTS, newCode, sameHash, sixDigitCode, withTables } from '../http/one-time-code.js';
 import { codeBody, email, loginBody, password, registerBody } from '../http/schemas.js';
+import { DELETE_GRACE_DAYS, deletionGraceReady, endPremium } from '../account-deletion.js';
+import { notifyPasswordChanged } from '../password-undo.js';
 import { activateInvite, findPendingInvite } from './care.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -39,6 +41,7 @@ const resetRequestBody = z.object({ email });
 const resetConfirmBody = z.object({ email, code: sixDigitCode, newPassword: password });
 const verifyBody = z.object({ email, code: sixDigitCode });
 const verifyMineBody = z.object({ code: sixDigitCode });
+const deleteAccountBody = z.object({ password: z.string().min(1).max(128) });
 const caregiverRegisterBody = registerBody.omit({ email: true, accountType: true }).extend({ code: z.string().max(20) });
 
 const hashResetCode = hashCode;
@@ -106,6 +109,8 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
     message: 'Several codes were already sent to this email. Please check your inbox and spam folder, or try again in an hour.',
   });
 
+  // Deleting an account (password tries) has its own allowance.
+  const deleteLimiter = rateLimit({ windowMs: 15 * 60_000, max: 10 });
   // Email verification has its own allowance too.
   const verifyLimiter = rateLimit({ windowMs: 15 * 60_000, max: 20 });
   // At most 3 verification codes an hour for one address.
@@ -178,6 +183,32 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
     return signToken(config, userId, sessionId);
   }
 
+  /** Restores an account its owner deleted, if the 10 days are not over. */
+  async function restoreDeletedAccount(userId: string): Promise<boolean> {
+    if (!(await deletionGraceReady(db))) return false;
+    const { rows } = await db.query(
+      `UPDATE users SET status = 'active', deleted_at = NULL, delete_after = NULL, status_changed_at = now(), updated_at = now()
+        WHERE id = $1 AND status = 'deleted' AND delete_after > now() RETURNING id`,
+      [userId],
+    );
+    return rows.length > 0;
+  }
+
+  /** Signing up with the email of an account in its 10-day window explains what to do. */
+  async function refuseIfBeingDeleted(address: string): Promise<void> {
+    if (!address || !(await deletionGraceReady(db))) return;
+    const { rows } = await db.query<{ delete_after: Date | string }>(
+      `SELECT delete_after FROM users WHERE lower(email) = lower($1) AND status = 'deleted' AND delete_after > now()`,
+      [address],
+    );
+    if (!rows[0]) return;
+    const when = formatDay(new Date(rows[0].delete_after));
+    throw conflict(
+      `This email belongs to an account that is being deleted. Sign in with your old password before ${when} to keep it, or sign up again after ${when}.`,
+      'account_being_deleted',
+    );
+  }
+
   /**
    * Creates the account. With email set up (Brevo), a 6-digit code is emailed
    * and the account can be used only after POST /auth/verify-email. Without
@@ -203,6 +234,7 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
       );
     } catch (error) {
       if (isUniqueViolation(error)) {
+        await refuseIfBeingDeleted(body.email);
         throw conflict('An account with this email already exists. Try signing in instead.', 'email_in_use');
       }
       throw error;
@@ -263,6 +295,7 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
       );
     } catch (error) {
       if (isUniqueViolation(error)) {
+        await refuseIfBeingDeleted(address);
         throw conflict('An account with this email already exists. Sign in, then enter the invitation code in Profile.', 'email_in_use');
       }
       throw error;
@@ -276,6 +309,68 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
     sendWelcome(address, body.fullName);
     const token = await startSession(id);
     res.status(201).json({ token, user: { id, fullName: body.fullName, email: address, phone: body.phone, accountType: 'caregiver' } });
+  });
+
+  /**
+   * The signed-in person closes their own account, after typing their
+   * password. The account is marked deleted, every session ends and caregiver
+   * connections end (the other people see why). For 10 days, signing in again
+   * restores it (Premium included); after that the deletion is finished and
+   * the email can sign up again (see account-deletion.ts). Records are kept.
+   */
+  router.post('/delete-account', deleteLimiter, requireAuth(config, db), async (req, res) => {
+    const me = currentUser(req);
+    const { password: typed } = deleteAccountBody.parse(req.body ?? {});
+    const { rows } = await db.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE id = $1`, [me.id]);
+    if (!rows[0] || !(await bcrypt.compare(typed, rows[0].password_hash))) {
+      throw new ApiError(400, 'wrong_password', 'Your password is not correct. Nothing was deleted.');
+    }
+    const grace = await deletionGraceReady(db);
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE users SET status = 'deleted', deleted_at = now(), status_changed_at = now(), updated_at = now() WHERE id = $1`, [me.id]);
+      if (grace) await tx.query(`UPDATE users SET delete_after = now() + make_interval(days => $2) WHERE id = $1`, [me.id, DELETE_GRACE_DAYS]);
+      await tx.query(`UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [me.id]);
+      const note = 'This connection ended because the account was deleted by its owner.';
+      const asPatient = await tx.query<{ id: string; patient_user_id: string; status: string }>(
+        `UPDATE care_links SET status = CASE status WHEN 'pending' THEN 'cancelled' ELSE 'revoked' END, invite_code = NULL, updated_at = now()
+          WHERE patient_user_id = $1 AND status IN ('pending', 'active') RETURNING id, patient_user_id, status`,
+        [me.id],
+      );
+      const asCaregiver = await tx.query<{ id: string; patient_user_id: string; status: string }>(
+        `UPDATE care_links SET status = 'left', updated_at = now()
+          WHERE caregiver_user_id = $1 AND status = 'active' RETURNING id, patient_user_id, status`,
+        [me.id],
+      );
+      for (const link of [...asPatient.rows, ...asCaregiver.rows]) {
+        await tx.query(`INSERT INTO care_events (id, link_id, patient_user_id, type, description) VALUES ($1, $2, $3, $4, $5)`, [
+          randomUUID(),
+          link.id,
+          link.patient_user_id,
+          link.status,
+          note,
+        ]);
+      }
+      // With the 10-day window, Premium ends when the deletion is finished, so a restored account keeps it.
+      if (!grace) await endPremium(tx, me.id, me.email, 'The account owner deleted their account.');
+    });
+    const content = brandedEmail({
+      heading: grace ? 'Your Carevia account will be deleted' : 'Your Carevia account was deleted',
+      paragraphs: grace
+        ? [
+            `Hello ${me.fullName},`,
+            `Your Carevia account was closed at your request. You have been signed out on every device, and any caregiver connections have ended.`,
+            `It will be deleted for good on ${dayAfter(DELETE_GRACE_DAYS)}. Changed your mind? Sign in to Carevia with your email and password before then and your account comes back.`,
+            'After that date you can sign up again with this email as a new account.',
+            'If you didn’t do this, sign in now to keep your account, then change your password.',
+          ]
+        : [
+            `Hello ${me.fullName},`,
+            'Your Carevia account was deleted at your request. You have been signed out on every device, and any caregiver connections have ended.',
+            'If you didn’t do this, reply to this email straight away.',
+          ],
+    });
+    sendInBackground(mailer, { to: me.email, subject: grace ? 'Your Carevia account will be deleted' : 'Your Carevia account was deleted', ...content }, 'Account deleted');
+    res.json(grace ? { deleted: true, deleteAfterDays: DELETE_GRACE_DAYS } : { deleted: true });
   });
 
   /** The code from the email: confirms the address and signs in. */
@@ -339,6 +434,22 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
     );
     const row = rows[0];
     const ok = await bcrypt.compare(body.password, row?.password_hash ?? DUMMY_HASH);
+    // The owner deleted it less than 10 days ago: the right password brings it back.
+    let restored = false;
+    if (row && ok && row.status === 'deleted' && (await restoreDeletedAccount(row.id))) {
+      row.status = 'active';
+      restored = true;
+      const welcome = brandedEmail({
+        heading: 'Welcome back: your account was not deleted',
+        paragraphs: [
+          `Hello ${row.full_name},`,
+          'You signed in to Carevia, so the deletion of your account was cancelled. Your medicines, schedules, prescriptions and plan are as you left them.',
+          'Caregivers who helped you before need a new invitation: you can send one from the Caregivers page.',
+          'If this wasn’t you, change your password straight away.',
+        ],
+      });
+      sendInBackground(mailer, { to: row.email, subject: 'Your Carevia account was not deleted', ...welcome }, 'Account restored');
+    }
     // A deleted account behaves as if it doesn't exist.
     if (!row || !ok || row.status === 'deleted') {
       // Same message whether the email exists or not.
@@ -361,7 +472,7 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
       await db.query(`UPDATE users SET time_zone = $2 WHERE id = $1`, [row.id, body.timeZone]);
     }
     const token = await startSession(row.id);
-    res.json({ token, user: toUser(row) });
+    res.json(restored ? { token, user: toUser(row), restored: true } : { token, user: toUser(row) });
   });
 
   router.get('/me', requireAuth(config, db), (req, res) => {
@@ -454,15 +565,8 @@ export function authRoutes(config: Config, db: Db, mailer: Mailer): Router {
       // The old password may be known to someone else: sign out everywhere.
       await tx.query(`UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [user.id]);
     });
-    const content = brandedEmail({
-      heading: 'Your password was changed',
-      paragraphs: [
-        `Hello ${user.full_name},`,
-        'The password of your Carevia account was just changed, and every device was signed out.',
-        'If you didn’t do this, reset your password again from the app straight away and contact the Carevia team.',
-      ],
-    });
-    sendInBackground(mailer, { to: user.email, subject: 'Your Carevia password was changed', ...content }, 'Password changed');
+    // The owner is told by email, with a "This wasn't me" link.
+    await notifyPasswordChanged(db, mailer, config, { kind: 'user', id: user.id, email: user.email, name: user.full_name }, true);
     res.status(204).end();
   });
 
@@ -478,4 +582,12 @@ export async function setAccountType(db: Queryable, userId: string, type: Accoun
 
 export function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === '23505';
+}
+
+/** "16 December 2026": the day an account's deletion becomes final. */
+function formatDay(d: Date): string {
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+function dayAfter(days: number): string {
+  return formatDay(new Date(Date.now() + days * 86_400_000));
 }

@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { notifyCaregivers } from '../care-notices.js';
 import type { Db } from '../db.js';
+import type { Mailer } from '../email.js';
 import { toMedicine } from '../domain/types.js';
 import { currentUser } from '../http/auth.js';
 import { badRequest, notFound } from '../http/errors.js';
@@ -14,7 +16,7 @@ import { createMedicineBody, medicineInput, uuidParam } from '../http/schemas.js
  * so one patient can never read or change another's medicines.
  * GET /medicines, POST /medicines, PUT /medicines/:id, PATCH /medicines/:id/status, DELETE /medicines/:id
  */
-export function medicineRoutes(db: Db): Router {
+export function medicineRoutes(db: Db, mailer: Mailer): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
@@ -52,7 +54,19 @@ export function medicineRoutes(db: Db): Router {
         prescriptionId,
       ],
     );
-    res.status(201).json(toMedicine(rows[0]!));
+    const created = toMedicine(rows[0]!);
+    res.status(201).json(created);
+    // The patient's caregivers (with "See my medicines") hear about it by email.
+    const what = [created.name, created.strength].filter(Boolean).join(' ');
+    void notifyCaregivers(db, mailer, user.id, (first) => ({
+      subject: `${first} added a medicine: ${what}`,
+      heading: `${first} added a new medicine`,
+      paragraphs: [
+        `${user.fullName} added ${what} to their medicines in Carevia.`,
+        ...(created.instructions ? [`Instructions: ${created.instructions}`] : []),
+        'Once its times are set, Carevia reminds you on your phone when it is due. Open Carevia to see it.',
+      ],
+    }));
   });
 
   router.put('/:id', async (req, res) => {

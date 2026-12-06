@@ -26,6 +26,7 @@ import { browserTimeZone } from '@/hooks/use-date-range-param';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { isIsoDate } from '@/utils/date-range';
 import { formatDate, formatDateTime, formatRelative } from '@/utils/format';
+import { usePlansMode } from '@/features/plans/plans-mode';
 
 const SORT_KEYS: UserSortKey[] = ['name', 'email', 'registeredAt', 'lastLoginAt', 'status'];
 const STATUSES: AccountStatus[] = ['active', 'deactivated', 'deleted'];
@@ -98,7 +99,9 @@ export function UsersPage({ fixedPlan }: { fixedPlan?: PlanName }) {
     update({ search: undefined, status: undefined, plan: undefined, registeredFrom: undefined, registeredTo: undefined });
   };
 
-  const columns: Column<UserListItem, UserSortKey | 'id' | 'plan' | 'subscription' | 'actions'>[] = [
+  // Plans off: the plan and subscription columns and the plan filter are hidden.
+  const { plansEnabled } = usePlansMode();
+  const allColumns: Column<UserListItem, UserSortKey | 'id' | 'plan' | 'subscription' | 'actions'>[] = [
     {
       key: 'name',
       header: 'User',
@@ -142,6 +145,7 @@ export function UsersPage({ fixedPlan }: { fixedPlan?: PlanName }) {
       cell: (u) => <ActionMenu label={`Actions for ${u.fullName}`} items={actions.menuItems(u, () => navigate(`/users/${u.id}`))} />,
     },
   ];
+  const columns = plansEnabled ? allColumns : allColumns.filter((c) => c.key !== 'plan' && c.key !== 'subscription');
 
   const data = state.status === 'ready' ? state.data : null;
 
@@ -170,7 +174,7 @@ export function UsersPage({ fixedPlan }: { fixedPlan?: PlanName }) {
               onChange={(e) => setSearchText(e.target.value)}
             />
           </label>
-          {!fixedPlan ? (
+          {!fixedPlan && plansEnabled ? (
             <label className="flex flex-col gap-1 text-xs font-semibold text-ink-secondary">
               Plan
               <Select value={query.plan ?? ''} onChange={(e) => update({ plan: e.target.value || undefined })} className="w-36">

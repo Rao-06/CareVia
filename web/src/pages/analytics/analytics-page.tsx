@@ -17,6 +17,7 @@ import { usePageMeta } from '@/hooks/use-page-meta';
 import { cn } from '@/utils/cn';
 import { suggestGranularity } from '@/utils/date-range';
 import { formatNumber } from '@/utils/format';
+import { usePlansMode } from '@/features/plans/plans-mode';
 
 /**
  * Analytics (Module 12): platform trends over time, from the platform report.
@@ -31,6 +32,8 @@ export function AnalyticsPage() {
   const load = useCallback((signal: AbortSignal) => getReport('platform', range, tz, granularity, signal), [range, tz, granularity]);
   const { state, reload, refreshing } = useApiResource(load);
   const report = state.status === 'ready' ? state.data : null;
+  // Plans off: Premium and revenue charts are hidden (everything is free).
+  const { plansEnabled } = usePlansMode();
   const loading = state.status === 'loading';
 
   return (
@@ -69,16 +72,22 @@ export function AnalyticsPage() {
             <PairChart
               report={report}
               loading={loading}
-              title="Premium and caregiver growth"
-              keys={[
-                ['premiumStarts', 'Premium started'],
-                ['connections', 'New caregiver connections'],
-              ]}
+              title={plansEnabled ? 'Premium and caregiver growth' : 'Caregiver growth'}
+              keys={
+                plansEnabled
+                  ? [
+                      ['premiumStarts', 'Premium started'],
+                      ['connections', 'New caregiver connections'],
+                    ]
+                  : [['connections', 'New caregiver connections']]
+              }
             />
           </section>
-          <section aria-label="Revenue">
-            <ReportCharts report={report ? { ...report, series: { ...report.series, columns: report.series.columns.filter((c) => c.format === 'money') } } : null} loading={loading} />
-          </section>
+          {plansEnabled ? (
+            <section aria-label="Revenue">
+              <ReportCharts report={report ? { ...report, series: { ...report.series, columns: report.series.columns.filter((c) => c.format === 'money') } } : null} loading={loading} />
+            </section>
+          ) : null}
         </div>
       )}
     </div>

@@ -58,3 +58,23 @@ export async function getCurrentAdmin(signal?: AbortSignal): Promise<AdminProfil
   const { admin } = await apiRequest<{ admin: AdminProfile }>('GET', '/admin/auth/me', { signal });
   return admin;
 }
+
+/**
+ * Forgot password, step 1: emails a 6-digit reset code if the address belongs
+ * to an active administrator. The answer is the same either way, so it never
+ * reveals which addresses are admins.
+ */
+export async function requestPasswordReset(email: string): Promise<{ expiresInMinutes: number }> {
+  const r = await apiRequest<{ ok: true; expiresInMinutes: number }>('POST', '/admin/auth/password-reset', {
+    json: { email },
+  });
+  return { expiresInMinutes: r.expiresInMinutes };
+}
+
+/** Step 2: the code and a new password. Every signed-in session of that admin ends. */
+export async function confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+  await apiRequest('POST', '/admin/auth/password-reset/confirm', { json: { email, code, newPassword } });
+}
+
+/** The shortest password the server accepts for an admin. */
+export const MIN_ADMIN_PASSWORD = 12;

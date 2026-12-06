@@ -36,14 +36,22 @@ export interface UserPlan {
     periodEnd: string | null;
   };
   features: PlanFeatures;
+  /**
+   * False when Carevia turned plans off: every feature is then free for
+   * everyone and the app hides plans and prices. Older servers don't send it (on).
+   */
+  plansEnabled?: boolean;
 }
 
 /** One plan as the admin dashboard's Plans page describes it. */
 export interface PlanSummary {
-  code: PlanCode;
+  /** "basic", "premium", or another Premium offer such as "premium-yearly". */
+  code: string;
+  /** Basic is free; every other plan is a Premium offer with the same Premium features. Older servers don't send it. */
+  tier?: PlanCode;
   name: string;
   description: string | null;
-  /** Null for Basic (free), or while Premium's price hasn't been set. */
+  /** Null for Basic (free), or while an offer's price hasn't been set. */
   price: { amountMinor: number; currency: string; periodMonths: number } | null;
   /** Selling points written by Carevia. Null when the server can't list them yet. */
   benefits: string[] | null;
@@ -51,7 +59,17 @@ export interface PlanSummary {
   features: { key: string; label: string; description: string }[];
 }
 
-/** The account's plan and both plans' details (GET /plan). */
+/** Basic or Premium, for any plan (older servers only send "basic" and "premium"). */
+export const planTier = (plan: Pick<PlanSummary, 'code' | 'tier'>): PlanCode =>
+  plan.tier ?? (plan.code === 'basic' ? 'basic' : 'premium');
+
+/** The main Premium offer to point people at: "premium", else the first Premium offer with a price. */
+export const mainPremium = (plans: PlanSummary[]): PlanSummary | undefined =>
+  plans.find((p) => p.code === 'premium') ??
+  plans.find((p) => planTier(p) === 'premium' && p.price) ??
+  plans.find((p) => planTier(p) === 'premium');
+
+/** The account's plan and the plans on offer (GET /plan). */
 export interface PlanOverview {
   plan: UserPlan;
   plans: PlanSummary[];
@@ -93,6 +111,8 @@ export interface PaymentRequestInput {
   transactionId: string;
   /** Local URI of the receipt screenshot. */
   screenshotUri: string;
+  /** Which Premium offer is being paid for. */
+  planCode?: string;
 }
 
 export interface PlanService {

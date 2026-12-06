@@ -7,7 +7,7 @@ import { SwitchRow } from '@/components/ui/switch-row';
 import { spacing, useAppTheme } from '@/theme';
 
 import { usePlan } from '../context/plan-provider';
-import type { PlanSummary } from '../types';
+import { mainPremium, type PlanSummary } from '../types';
 import { describePlan, formatPlanPrice } from '../utils/describe-plan';
 
 import { PlanBadge } from './plan-badge';
@@ -71,7 +71,7 @@ export function PlanDetails() {
   }
 
   const basic = plans.find((p) => p.code === 'basic');
-  const premium = plans.find((p) => p.code === 'premium');
+  const premium = mainPremium(plans);
 
   return (
     <View style={styles.block}>

@@ -7,6 +7,7 @@ import { radius, spacing, useAppTheme } from '@/theme';
 
 import { usePlan } from '../context/plan-provider';
 import { formatPlanPrice } from '../utils/describe-plan';
+import { mainPremium } from '../types';
 
 export interface UpgradeSheetProps {
   visible: boolean;
@@ -23,7 +24,7 @@ export interface UpgradeSheetProps {
 export function UpgradeSheet({ visible, onClose, message }: UpgradeSheetProps) {
   const { colors } = useAppTheme();
   const { plans } = usePlan();
-  const premium = plans.find((p) => p.code === 'premium');
+  const premium = mainPremium(plans);
   const name = premium?.name ?? 'Premium';
   const { height } = useWindowDimensions();
 
@@ -39,7 +40,7 @@ export function UpgradeSheet({ visible, onClose, message }: UpgradeSheetProps) {
               {name}
             </AppText>
             <AppText variant="caption" color="onPrimary">
-              {premium?.price ? formatPlanPrice(premium.price) : 'Price shown on the next screen'}
+              {premium?.price ? formatPlanPrice(premium.price) : 'Price coming soon'}
             </AppText>
           </View>
         </View>

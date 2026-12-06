@@ -168,4 +168,16 @@ const care = load('src/features/reminders/logic/plan-care-reminders.ts', {
   assert.ok(care(now, people, { ...settings, showMedicineNames: true, followUpEnabled: false })[0].body.includes('Alpha'));
   assert.strictEqual(care(now, people, { ...settings, enabled: false }).length, 0);
 }
+
+// Caregiver phone: announce only medicines it has not seen before
+{
+  const nm = load('src/features/reminders/logic/new-medicines.ts', {});
+  const a = { id: 'a', name: 'Alpha' }, b = { id: 'b', name: 'Beta' };
+  assert.deepStrictEqual(nm.findNewMedicines(null, [a]).added, [], 'first look: remember, announce nothing');
+  assert.deepStrictEqual(nm.findNewMedicines(['a'], [a, b]).added, [b]);
+  assert.deepStrictEqual(nm.findNewMedicines(['a', 'b'], [a]).remember, ['a']);
+  assert.strictEqual(nm.newMedicineNotice('Ammi Jan', [b], false).title, 'Ammi added a new medicine');
+  assert.ok(!nm.newMedicineNotice('Ammi Jan', [b], false).body.includes('Beta'), 'names hidden unless chosen');
+  assert.ok(nm.newMedicineNotice('Ammi Jan', [a, b], true).body.startsWith('Alpha, Beta'));
+}
 console.log('ALL REMINDER CHECKS PASSED');

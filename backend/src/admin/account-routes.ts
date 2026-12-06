@@ -4,9 +4,11 @@ import { z } from 'zod';
 
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
+import type { Mailer } from '../email.js';
 import { iso, isoOrNull } from '../db.js';
 import { ApiError } from '../http/errors.js';
 import { rateLimit } from '../http/rate-limit.js';
+import { notifyPasswordChanged } from '../password-undo.js';
 import { recordAudit } from './audit.js';
 import { adminSettings, currentAdmin } from './session.js';
 
@@ -32,7 +34,7 @@ const passwordBody = z.object({
   newPassword: z.string().min(MIN_ADMIN_PASSWORD, `Use at least ${MIN_ADMIN_PASSWORD} characters`).max(200),
 });
 
-export function adminAccountRoutes(config: Config, db: Db): Router {
+export function adminAccountRoutes(config: Config, db: Db, mailer: Mailer): Router {
   const router = Router();
   // Guessing the current password through this form is as slow as at sign-in.
   const passwordLimiter = rateLimit({ windowMs: 15 * 60_000, max: 10 });
@@ -72,6 +74,8 @@ export function adminAccountRoutes(config: Config, db: Db): Router {
       return r.rows.length;
     });
     await recordAudit(db, req, { admin, action: 'admin.password_change', result: 'success', details: { otherSessionsEnded: ended } });
+    // The owner is told by email, with a "This wasn't me" link.
+    await notifyPasswordChanged(db, mailer, config, { kind: 'admin', id: admin.id, email: admin.email, name: admin.fullName }, false);
     res.json({ otherSessionsEnded: ended });
   });
 

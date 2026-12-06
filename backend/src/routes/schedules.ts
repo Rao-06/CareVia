@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { Router } from 'express';
 
+import { describeTimes, notifyCaregivers } from '../care-notices.js';
 import type { Db } from '../db.js';
+import type { Mailer } from '../email.js';
 import { toDoseLogEntry, toSchedule, type Schedule } from '../domain/types.js';
 import { currentUser } from '../http/auth.js';
 import { badRequest, notFound } from '../http/errors.js';
@@ -24,7 +26,7 @@ function timingChanged(current: Schedule, input: ScheduleBody): boolean {
  * Schedules: GET /schedules, PUT /medicines/:id/schedule, DELETE /medicines/:id/schedule.
  * Dose records: GET /dose-log, PUT /dose-log/:doseId, DELETE /dose-log/:doseId.
  */
-export function scheduleRoutes(db: Db): Router {
+export function scheduleRoutes(db: Db, mailer: Mailer): Router {
   const router = Router();
 
   router.get('/schedules', async (req, res) => {
@@ -38,14 +40,19 @@ export function scheduleRoutes(db: Db): Router {
     const input = scheduleInput.parse(req.body);
     const times = input.type === 'fixed' ? [...new Set(input.times)].sort() : [];
 
+    // New times (not other edits) are worth telling the caregivers about.
+    let timesChanged = true;
+    let medicineName = '';
     const schedule = await db.transaction(async (tx) => {
-      const med = await tx.query(`SELECT id FROM medicines WHERE id = $1 AND user_id = $2 FOR UPDATE`, [medicineId, user.id]);
+      const med = await tx.query<{ id: string; name: string }>(`SELECT id, name FROM medicines WHERE id = $1 AND user_id = $2 FOR UPDATE`, [medicineId, user.id]);
       if (!med.rows[0]) throw notFound('Medicine not found.');
       const existing = await tx.query(`SELECT * FROM schedules WHERE medicine_id = $1`, [medicineId]);
       const current = existing.rows[0] ? toSchedule(existing.rows[0]) : null;
+      medicineName = med.rows[0].name;
       const params = [JSON.stringify(times), JSON.stringify(input.frequency), input.startDate, input.endDate, input.dueWindowMinutes];
       if (current) {
         const resetFrom = timingChanged(current, { ...input, times });
+        timesChanged = resetFrom;
         const { rows } = await tx.query(
           `UPDATE schedules SET type = $2, times = $3::jsonb, frequency = $4::jsonb, start_date = $5, end_date = $6,
                   due_window_minutes = $7, active_from = CASE WHEN $8 THEN now() ELSE active_from END, updated_at = now()
@@ -62,6 +69,19 @@ export function scheduleRoutes(db: Db): Router {
       return toSchedule(rows[0]!);
     });
     res.json(schedule);
+    if (timesChanged) {
+      const when = input.type === 'fixed' ? describeTimes(times) : 'only when needed (no set times)';
+      void notifyCaregivers(db, mailer, user.id, (first) => ({
+        subject: `${first}'s ${medicineName}: ${input.type === 'fixed' ? `times set (${when})` : 'taken only when needed'}`,
+        heading: `${first} set the times for ${medicineName}`,
+        paragraphs: [
+          `${user.fullName} now takes ${medicineName} ${input.type === 'fixed' ? `at ${when}` : when}.`,
+          input.type === 'fixed'
+            ? 'Carevia reminds you on your phone at these times. Open Carevia once so your phone picks up the new times.'
+            : 'There are no set times, so there are no reminders for it.',
+        ],
+      }));
+    }
   });
 
   router.delete('/medicines/:id/schedule', async (req, res) => {

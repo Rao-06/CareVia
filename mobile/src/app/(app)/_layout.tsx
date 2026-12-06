@@ -40,6 +40,7 @@ export default function AppLayout() {
                       <Stack.Screen name="(tabs)" />
                       <Stack.Screen name="edit-profile" />
                       <Stack.Screen name="confirm-email" />
+                      <Stack.Screen name="delete-account" />
                       <Stack.Screen name="medicine/new" />
                       <Stack.Screen name="medicine/[id]/index" />
                       <Stack.Screen name="medicine/[id]/edit" />
