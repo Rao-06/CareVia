@@ -34,10 +34,10 @@
 | **Reminders** | Phone notifications with **Taken** and **Skip** buttons, an optional **ringing alarm** (alarm volume, rings until answered, Android app), an optional second reminder, and medicine names hidden on the lock screen by default. Reminder emails are optional. |
 | **Doses** | Mark a dose taken or skipped, undo, or "I took it late". A dose counts as missed only after its window (30 minutes to 4 hours). |
 | **Prescriptions** | Take a photo or choose one from the gallery. It is stored privately, and the patient can view or delete it at any time. |
-| **Caregivers** | Invite by code, choose what each caregiver can see, view their access history, and remove access |
+| **Caregivers** | Invite by code, choose what each caregiver can see, view their access history, and remove access. A caregiver can have their own caregiver account; to stop helping they ask, and the patient approves or keeps them. Caregiver accounts don't see plans. |
 | **History** | Taken, skipped and missed doses for any period, with a shareable summary |
 | **Reports** | Five reports for up to a year. Each is previewed in the app, then saved or shared as a PDF, or emailed with the PDF attached. |
-| **Account** | Secure sign-in, and a forgotten password reset with an emailed code |
+| **Account** | Secure sign-in with an emailed code at sign-up, a forgotten password reset with an emailed code, and **Delete account** in Profile (10 days to change your mind) |
 
 ## Plans
 
@@ -47,6 +47,8 @@
 | AI prescription reading | — | ✅ |
 | Demo call reminder | — | ✅ |
 
+- **Plans can be turned off:** when an administrator turns plans off, every feature is free for everyone and the app hides the plan sections, Premium badges and upgrade prompts.
+- **Premium offers:** besides Premium, administrators can add offers such as Premium Yearly. The Plans screen shows one card per offer.
 - **The server decides the plan** (`GET /plan`). The app only shows what the plan allows, and every Premium-only action is checked again on the server, so changing the app cannot unlock Premium.
 - **Paying for Premium:** Profile → Your plan → **Plans** → **Get Premium** shows Carevia's Meezan Bank and Easypaisa accounts. The patient pays from their own bank or Easypaisa app, then enters the transaction ID and adds a screenshot of the receipt. An administrator checks it and approves it (Premium is extended) or rejects it with a reason. **The app never takes money itself.**
 - **Upgrade prompt:** on Basic, each Premium-only action shows an **Upgrade** button that explains what Premium adds, its price and how to pay.
@@ -121,6 +123,12 @@ Basic accounts can still save and view prescriptions, and see a clear message th
 
 On the sign-in screen, **Forgot password** sends a 6-digit code to the account's email. The patient enters the code and a new password. Afterwards, every device is signed out and a "password changed" email is sent. The code is valid for 15 minutes, and 5 wrong tries lock it.
 
+The "password changed" email has a **This wasn't me** button. It opens a page where the owner sets their own password, which signs out everyone else. The link works once, for 7 days.
+
+### Delete account
+
+Profile → **Delete account** asks for the password and confirms once more. The account is closed and signed out on every device, and caregivers lose access. **Signing in again within 10 days restores it.** After that it is deleted, and the same email can sign up again as a new account.
+
 ### Demo call reminder (Premium)
 
 - **Simulated:** it is a call screen inside the app, labelled "DEMO · SIMULATED CALL". **No phone call is ever made.**
@@ -189,7 +197,6 @@ Each feature picks its data service in `services/index.ts`: the backend when `EX
 See [`docs/QA.md`](docs/QA.md), section 5. The main ones:
 
 - There is no offline copy of the data.
-- There is no account deletion yet.
 - Reminder settings are kept per phone, not synced between phones.
 - Pressing **Taken** or **Skip** on a reminder opens the app to record the choice.
 - The demo call cannot ring while the app is closed.

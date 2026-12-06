@@ -11,6 +11,7 @@ Carevia is a medication management platform for patients. It helps them:
 - follow their schedules, with reminders that can be marked taken or skipped right from the notification
 - see their history and make reports as PDF or email
 - let a caregiver follow along, on terms the patient controls
+- stay in control of their account: a "This wasn't me" link after every password change, and 10 days to change their mind after deleting it
 
 > Carevia gives no medical advice. Every time, dose and instruction comes from the patient's own prescription.
 
@@ -46,14 +47,14 @@ Carevia is a medication management platform for patients. It helps them:
 | Project | Commands |
 |---|---|
 | `mobile/` | `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:contract` |
-| `backend/` | `npm run typecheck`, `npm test` |
+| `backend/` | `npm run typecheck`, `npm test` (includes a whole-system flow and a validation sweep of every endpoint) |
 | `web/` | `npm run typecheck`, `npm run build` |
 
 [`mobile/docs/QA.md`](mobile/docs/QA.md) has the QA plan and shows how each healthcare and privacy rule is enforced.
 
 ## Security at a glance
 
-- **Server-side plans:** plans and Premium features are enforced on the server, so changing the app cannot unlock them.
+- **Server-side plans:** plans and Premium features are enforced on the server, so changing the app cannot unlock them. Only an administrator can turn plans off to make everything free.
 - **No medical data for admins:** administrators never see medical records.
 - **AI results are reviewed:** they are never saved automatically.
 - **No secrets in the repository:** `.env` files, uploaded photos and `node_modules` are never committed. Secrets live only in `backend/.env`.
