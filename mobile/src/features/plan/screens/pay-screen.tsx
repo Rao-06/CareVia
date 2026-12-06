@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
+  EmptyState,
   GlassButton,
   GlassCard,
   GlassHeader,
@@ -26,7 +27,7 @@ import { usePlan } from '../context/plan-provider';
 import { usePaymentInfo } from '../hooks/use-payment-info';
 import { validatePaymentForm, type PaymentFormErrors } from '../logic/payment-form';
 import { planService } from '../services';
-import type { PaymentAccount, PaymentMethod, PaymentRequest } from '../types';
+import { mainPremium, planTier, type PaymentAccount, type PaymentMethod, type PaymentRequest } from '../types';
 import { formatPlanPrice } from '../utils/describe-plan';
 
 const ICONS: Record<PaymentMethod, React.ComponentProps<typeof Ionicons>['name']> = {
@@ -44,7 +45,9 @@ export function PayScreen() {
   const { colors } = useAppTheme();
   const userId = useAuth().session?.user.id ?? null;
   const { plans } = usePlan();
-  const premium = plans.find((p) => p.code === 'premium');
+  // The offer chosen on the Plans screen (older links: the main Premium plan).
+  const { plan: chosen } = useLocalSearchParams<{ plan?: string }>();
+  const premium = plans.find((p) => p.code === chosen && planTier(p) === 'premium') ?? mainPremium(plans);
   const { state, reload } = usePaymentInfo();
 
   const [method, setMethod] = useState<PaymentMethod | null>(null);
@@ -58,7 +61,7 @@ export function PayScreen() {
 
   const header = (
     <GlassHeader
-      title="Pay for Premium"
+      title={`Pay for ${premium?.name ?? 'Premium'}`}
       subtitle="Bank transfer or Easypaisa"
       left={<IconButton icon="arrow-back" accessibilityLabel="Go back" onPress={() => router.back()} />}
     />
@@ -101,6 +104,19 @@ export function PayScreen() {
   }
 
   const { accounts, latestRequest } = state.info;
+  // No price yet: there is nothing to pay (the server refuses payments too).
+  if (plans.length > 0 && !premium?.price) {
+    return (
+      <Screen header={header}>
+        <EmptyState
+          icon="pricetag-outline"
+          title="Price coming soon"
+          message={`${premium?.name ?? 'Premium'} can’t be bought yet because its price hasn’t been set. Please check again later.`}
+          action={<GlassButton title="Back to plans" variant="secondary" onPress={() => router.back()} />}
+        />
+      </Screen>
+    );
+  }
   if (latestRequest?.status === 'pending') {
     return (
       <Screen header={header}>
@@ -128,7 +144,7 @@ export function PayScreen() {
     if (Object.keys(problems).length || !method || !screenshotUri || !userId) return;
     setSending(true);
     try {
-      setSent(await planService.submitPayment(userId, { method, transactionId, screenshotUri }));
+      setSent(await planService.submitPayment(userId, { method, transactionId, screenshotUri, planCode: premium?.code }));
     } catch (error) {
       setSendError(error instanceof Error ? error.message : 'Your payment details could not be sent. Please try again.');
       if (error instanceof ApiError && error.status === 409) reload();
@@ -146,7 +162,7 @@ export function PayScreen() {
           AMOUNT TO PAY
         </AppText>
         <AppText variant="title" color="onPrimary">
-          {premium?.price ? formatPlanPrice(premium.price) : 'Ask Carevia for the price'}
+          {premium?.price ? formatPlanPrice(premium.price) : 'Price coming soon'}
         </AppText>
         <AppText variant="caption" color="onPrimary">
           {premium?.name ?? 'Premium'} plan

@@ -42,7 +42,7 @@ export function ProfileScreen() {
   const { colors } = useAppTheme();
   const { state, reload, mode, justSaved, dismissSavedNotice } = useProfile();
   const { session, signOut } = useAuth();
-  const { plan } = usePlan();
+  const { plan, plansEnabled } = usePlan();
   const caregiver = isCaregiverAccount(session?.user);
   const [dialog, setDialog] = useState<OpenDialog>('none');
   const [signingOut, setSigningOut] = useState(false);
@@ -106,7 +106,7 @@ export function ProfileScreen() {
                 {profile.phone}
               </AppText>
             ) : null}
-            {plan && !caregiver ? (
+            {plan && !caregiver && plansEnabled ? (
               <View style={styles.planBadge}>
                 <PlanBadge code={plan.code} name={plan.name} />
               </View>
@@ -144,8 +144,8 @@ export function ProfileScreen() {
         />
       </GlassCard>
 
-      {/* Plans are for people who take medicines: caregiver accounts are free. */}
-      {caregiver ? null : <PlanEntryCard />}
+      {/* Plans are for people who take medicines: caregiver accounts are free. Hidden while Carevia has plans turned off. */}
+      {caregiver || !plansEnabled ? null : <PlanEntryCard />}
 
       <CareAndHistorySection />
 
@@ -201,11 +201,20 @@ export function ProfileScreen() {
             onPress={() => setDialog('privacy')}
           />
           <SettingsRow icon="log-out-outline" label="Log out" tone="danger" onPress={() => setDialog('logout')} />
+          {isPreview ? null : (
+            <SettingsRow
+              icon="trash-outline"
+              label="Delete account"
+              description="Close your Carevia account for good"
+              tone="danger"
+              onPress={() => router.push('/delete-account')}
+            />
+          )}
         </SettingsList>
       </ProfileSection>
 
       <ProfileSection icon="id-card-outline" title="Account">
-        <InfoRow icon="person-outline" label="Account type" value="Patient" />
+        <InfoRow icon="person-outline" label="Account type" value={caregiver ? 'Caregiver' : 'Patient'} />
         <InfoRow
           icon="shield-checkmark-outline"
           label="Sign-in"

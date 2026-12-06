@@ -280,6 +280,23 @@ export async function sendTestReminder(style: ReminderStyle = { alarm: false }):
   return alarmProblem;
 }
 
+/**
+ * A one-off notice shown now (e.g. "Ammi added a new medicine"). Its id has
+ * its own prefix, so re-planning reminders never removes it.
+ */
+export async function showNoticeNow(notice: { key: string; title: string; body: string }): Promise<void> {
+  const { channelId } = await channelFor({ alarm: false });
+  await Notifications.scheduleNotificationAsync({
+    identifier: `carevia-notice:${notice.key}`,
+    content: { title: notice.title, body: notice.body, sound: 'default', priority: 'high', data: { url: '/', kind: 'notice' } },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 2,
+      ...(channelId ? { channelId } : {}),
+    },
+  });
+}
+
 /** How reminders appear while Carevia is open. Call once at startup. */
 export function configureForegroundPresentation(): void {
   Notifications.setNotificationHandler({

@@ -7,11 +7,13 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { isoOrNull } from '../db.js';
-import { brandedEmail, type Mailer } from '../email.js';
+import { brandedEmail, sendInBackground, type Mailer } from '../email.js';
 import { ApiError } from '../http/errors.js';
 import { hashCode, MAX_CODE_ATTEMPTS, newCode, sameHash, sixDigitCode, withTables } from '../http/one-time-code.js';
 import { rateLimit } from '../http/rate-limit.js';
 import { email } from '../http/schemas.js';
+import { notifyPasswordChanged } from '../password-undo.js';
+import { MIN_ADMIN_PASSWORD } from './account-routes.js';
 import { recordAudit } from './audit.js';
 import { clearAdminCookie, currentAdmin, requireAdmin, startAdminSession, type AdminRole } from './session.js';
 
@@ -20,6 +22,19 @@ const DUMMY_HASH = bcrypt.hashSync('carevia-admin-timing-equaliser', 12);
 
 const loginBody = z.object({ email, password: z.string().min(1).max(200) });
 const verifyBody = z.object({ challengeId: z.string().uuid(), code: sixDigitCode });
+
+const resetRequestBody = z.object({ email });
+const resetConfirmBody = z.object({
+  email,
+  code: sixDigitCode,
+  newPassword: z.string().min(MIN_ADMIN_PASSWORD, `Use at least ${MIN_ADMIN_PASSWORD} characters`).max(200),
+});
+
+/** How long an admin password reset code works. */
+export const ADMIN_RESET_MINUTES = 15;
+const withResetTables = <T>(run: () => Promise<T>) => withTables('11-leave-requests-and-admin-reset.sql', 'Admin password reset', run);
+const invalidResetCode = () =>
+  new ApiError(400, 'invalid_reset_code', 'This code is not correct or has expired. Please ask for a new code.');
 
 /** How long an admin sign-in code works. */
 export const ADMIN_CODE_MINUTES = 10;
@@ -53,7 +68,8 @@ const toAdmin = (r: Pick<AdminRow, 'id' | 'email' | 'full_name' | 'role'>, lastL
 });
 
 /**
- * POST /admin/auth/login, POST /admin/auth/login/verify, POST /admin/auth/logout, GET /admin/auth/me.
+ * POST /admin/auth/login, POST /admin/auth/login/verify, POST /admin/auth/logout, GET /admin/auth/me,
+ * POST /admin/auth/password-reset (+ /confirm): forgot password, by emailed code.
  * Sign-in has two steps when email is set up (Brevo): the password, then a
  * 6-digit code emailed to the admin's address. Without email, the password
  * alone signs in (the server log says so at startup).
@@ -64,6 +80,8 @@ export function adminAuthRoutes(config: Config, db: Db, mailer: Mailer): Router 
   const auth = requireAdmin(config, db);
   // Stricter than the patient sign-in: 10 attempts per 15 minutes per address.
   const limiter = rateLimit({ windowMs: 15 * 60_000, max: 10 });
+  // Password reset has its own allowance, so asking for a code doesn't block signing in.
+  const resetLimiter = rateLimit({ windowMs: 15 * 60_000, max: 10 });
 
   router.post('/login', limiter, async (req, res) => {
     const body = loginBody.parse(req.body);
@@ -159,6 +177,84 @@ export function adminAuthRoutes(config: Config, db: Db, mailer: Mailer): Router 
     await recordAudit(db, req, { admin: { id: row.id, email: row.email }, action: 'admin.login', result: 'success' });
     res.json({ admin: toAdmin(row, previousLogin) });
   }
+
+  /**
+   * Forgot password, step 1: a 6-digit code is emailed to the admin's address.
+   * The answer is the same whether or not the email belongs to an active
+   * admin, so it can't be used to find admin accounts. A disabled admin gets
+   * no code: only a super administrator can turn their account back on.
+   */
+  router.post('/password-reset', resetLimiter, async (req, res) => {
+    if (!mailer.configured) {
+      throw new ApiError(501, 'email_not_configured', 'Email is not set up on this server, so a super administrator has to reset your password.');
+    }
+    const body = resetRequestBody.parse(req.body ?? {});
+    const { rows } = await db.query<{ id: string; email: string; full_name: string; status: string }>(
+      `SELECT id, email, full_name, status FROM admin_users WHERE lower(email) = $1`,
+      [body.email],
+    );
+    const row = rows[0];
+    if (row && row.status === 'active') {
+      const id = randomUUID();
+      const code = newCode();
+      await withResetTables(() =>
+        db.transaction(async (tx) => {
+          await tx.query(`UPDATE admin_password_resets SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL`, [row.id]);
+          await tx.query(
+            `INSERT INTO admin_password_resets (id, admin_id, code_hash, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4))`,
+            [id, row.id, hashCode(id, code), ADMIN_RESET_MINUTES],
+          );
+        }),
+      );
+      const content = brandedEmail({
+        heading: 'Reset your Carevia admin password',
+        paragraphs: [
+          `Hello ${row.full_name},`,
+          `Enter this code on the admin sign-in page to choose a new password. It works once and expires in ${ADMIN_RESET_MINUTES} minutes.`,
+          'If you didn’t ask for this, ignore this email: your password stays the same.',
+        ],
+        highlight: { label: 'Your reset code', value: code },
+      });
+      sendInBackground(mailer, { to: row.email, subject: `${code} is your Carevia admin reset code`, ...content }, 'Admin password reset');
+      await recordAudit(db, req, { admin: { id: row.id, email: row.email }, action: 'admin.password_reset_request', result: 'success' });
+    }
+    res.status(202).json({ ok: true, expiresInMinutes: ADMIN_RESET_MINUTES });
+  });
+
+  /** Forgot password, step 2: the code and a new password. Every session of that admin ends. */
+  router.post('/password-reset/confirm', resetLimiter, async (req, res) => {
+    const body = resetConfirmBody.parse(req.body ?? {});
+    const { rows } = await withResetTables(() =>
+      db.query<{ admin_id: string; email: string; full_name: string; status: string; code_id: string; code_hash: string; attempts: number }>(
+        `SELECT a.id AS admin_id, a.email, a.full_name, a.status, r.id AS code_id, r.code_hash, r.attempts
+           FROM admin_password_resets r JOIN admin_users a ON a.id = r.admin_id
+          WHERE lower(a.email) = $1 AND r.used_at IS NULL AND r.expires_at > now()
+          ORDER BY r.created_at DESC LIMIT 1`,
+        [body.email],
+      ),
+    );
+    const row = rows[0];
+    if (!row || row.status !== 'active') throw invalidResetCode();
+    if (row.attempts >= MAX_CODE_ATTEMPTS) throw new ApiError(400, 'reset_code_locked', 'Too many wrong tries. Please ask for a new code.');
+    if (!sameHash(row.code_hash, hashCode(row.code_id, body.code))) {
+      await db.query(`UPDATE admin_password_resets SET attempts = attempts + 1 WHERE id = $1`, [row.code_id]);
+      await recordAudit(db, req, { admin: { id: row.admin_id, email: row.email }, action: 'admin.password_reset', result: 'failure', details: { reason: 'wrong_code' } });
+      throw invalidResetCode();
+    }
+    if (body.newPassword.trim().toLowerCase() === row.email.toLowerCase()) {
+      throw new ApiError(400, 'weak_password', 'Your password can’t be your email address.');
+    }
+    const hash = await bcrypt.hash(body.newPassword, 12);
+    const ended = await db.transaction(async (tx) => {
+      await tx.query(`UPDATE admin_password_resets SET used_at = now() WHERE admin_id = $1 AND used_at IS NULL`, [row.admin_id]);
+      await tx.query(`UPDATE admin_users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1`, [row.admin_id, hash]);
+      const r = await tx.query(`UPDATE admin_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL RETURNING id`, [row.admin_id]);
+      return r.rows.length;
+    });
+    await recordAudit(db, req, { admin: { id: row.admin_id, email: row.email }, action: 'admin.password_reset', result: 'success', details: { sessionsEnded: ended } });
+    await notifyPasswordChanged(db, mailer, config, { kind: 'admin', id: row.admin_id, email: row.email, name: row.full_name }, true);
+    res.json({ ok: true });
+  });
 
   router.post('/logout', auth, async (req, res) => {
     const admin = currentAdmin(req);

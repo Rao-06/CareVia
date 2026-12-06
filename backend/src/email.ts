@@ -89,7 +89,7 @@ export function sendInBackground(mailer: Mailer, email: OutgoingEmail, what: str
   });
 }
 
-const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
  * Carevia's email layout: a green header, a heading, paragraphs and an
@@ -101,6 +101,8 @@ export function brandedEmail(input: {
   paragraphs: string[];
   /** Shown large in a box, e.g. a reset code or a medicine name. */
   highlight?: { label: string; value: string };
+  /** A button with a link, e.g. "This wasn't me". */
+  button?: { label: string; url: string };
   footer?: string;
 }): { html: string; text: string } {
   const footer = input.footer ?? 'Carevia helps you keep track of your medicines. Carevia does not give medical advice.';
@@ -109,22 +111,28 @@ export function brandedEmail(input: {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:16px;overflow:hidden">
 <tr><td style="background:#075943;padding:18px 24px;color:#FFFFFF;font-size:20px;font-weight:bold">Carevia</td></tr>
 <tr><td style="padding:24px">
-<h1 style="margin:0 0 12px;font-size:20px;color:#064B3B">${escape(input.heading)}</h1>
-${input.paragraphs.map((p) => `<p style="margin:0 0 12px;line-height:1.5">${escape(p)}</p>`).join('\n')}
+<h1 style="margin:0 0 12px;font-size:20px;color:#064B3B">${escapeHtml(input.heading)}</h1>
+${input.paragraphs.map((p) => `<p style="margin:0 0 12px;line-height:1.5">${escapeHtml(p)}</p>`).join('\n')}
 ${
   input.highlight
     ? `<div style="margin:16px 0;padding:16px;border-radius:12px;background:#E4F4EC;text-align:center">
-<div style="font-size:13px;color:#4E6A61">${escape(input.highlight.label)}</div>
-<div style="font-size:26px;font-weight:bold;letter-spacing:2px;color:#064B3B">${escape(input.highlight.value)}</div></div>`
+<div style="font-size:13px;color:#4E6A61">${escapeHtml(input.highlight.label)}</div>
+<div style="font-size:26px;font-weight:bold;letter-spacing:2px;color:#064B3B">${escapeHtml(input.highlight.value)}</div></div>`
     : ''
 }
-<p style="margin:20px 0 0;font-size:12px;color:#4E6A61">${escape(footer)}</p>
+${
+  input.button
+    ? `<p style="margin:20px 0"><a href="${escapeHtml(input.button.url)}" style="display:inline-block;background:#075943;color:#FFFFFF;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px">${escapeHtml(input.button.label)}</a></p>`
+    : ''
+}
+<p style="margin:20px 0 0;font-size:12px;color:#4E6A61">${escapeHtml(footer)}</p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [
     input.heading,
     '',
     ...input.paragraphs,
     ...(input.highlight ? ['', `${input.highlight.label}: ${input.highlight.value}`] : []),
+    ...(input.button ? ['', `${input.button.label}: ${input.button.url}`] : []),
     '',
     footer,
   ].join('\n');

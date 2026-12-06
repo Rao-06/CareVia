@@ -10,6 +10,7 @@ import { formatPlanPrice } from '../utils/describe-plan';
 
 import { UPGRADE_NOTE } from './plan-details';
 import { UpgradeSheet } from './upgrade-sheet';
+import { mainPremium } from '../types';
 
 export interface PremiumRequiredNoticeProps {
   /** What needs Premium, e.g. the server's message. */
@@ -25,7 +26,7 @@ export interface PremiumRequiredNoticeProps {
 export function PremiumRequiredNotice({ message }: PremiumRequiredNoticeProps) {
   const { colors } = useAppTheme();
   const { plans } = usePlan();
-  const premium = plans.find((p) => p.code === 'premium');
+  const premium = mainPremium(plans);
   const name = premium?.name ?? 'Premium';
   const [sheet, setSheet] = useState(false);
 

@@ -27,6 +27,8 @@ export interface PaymentRequest {
   reviewedBy: string | null;
   note: string | null;
   paymentId: string | null;
+  /** The Premium offer the patient paid for (older servers don't send it). */
+  plan?: { code: string; name: string; priceMinor: number | null; currency: string | null; periodDays: number | null };
 }
 
 export interface PaymentRequestList {

@@ -25,7 +25,13 @@ interface CareContextValue {
   revoke: (linkId: string) => Promise<CareLink>;
   acceptInvite: (code: string) => Promise<CareLink>;
   declineInvite: (code: string) => Promise<void>;
-  leave: (linkId: string) => Promise<void>;
+  /** Caregiver: asks the patient to approve stopping. */
+  leave: (linkId: string) => Promise<CareLink>;
+  cancelLeave: (linkId: string) => Promise<CareLink>;
+  /** Patient: lets a caregiver who asked to stop go. */
+  approveLeave: (linkId: string) => Promise<CareLink>;
+  /** Patient: asks a caregiver who asked to stop to keep helping. */
+  declineLeave: (linkId: string) => Promise<CareLink>;
 }
 
 const CareContext = createContext<CareContextValue | null>(null);
@@ -134,8 +140,36 @@ export function CareProvider({ children }: { children: ReactNode }) {
 
   const leave = useCallback(
     async (linkId: string) => {
-      await careService.leave(requireActor(), linkId);
+      const link = await careService.leave(requireActor(), linkId);
       reload();
+      return link;
+    },
+    [requireActor, reload],
+  );
+
+  const cancelLeave = useCallback(
+    async (linkId: string) => {
+      const link = await careService.cancelLeave(requireActor(), linkId);
+      reload();
+      return link;
+    },
+    [requireActor, reload],
+  );
+
+  const approveLeave = useCallback(
+    async (linkId: string) => {
+      const link = await careService.approveLeave(requireActor(), linkId);
+      reload();
+      return link;
+    },
+    [requireActor, reload],
+  );
+
+  const declineLeave = useCallback(
+    async (linkId: string) => {
+      const link = await careService.declineLeave(requireActor(), linkId);
+      reload();
+      return link;
     },
     [requireActor, reload],
   );
@@ -154,8 +188,25 @@ export function CareProvider({ children }: { children: ReactNode }) {
       acceptInvite,
       declineInvite,
       leave,
+      cancelLeave,
+      approveLeave,
+      declineLeave,
     }),
-    [state, actor, reload, invite, updatePermissions, updateDetails, revoke, acceptInvite, declineInvite, leave],
+    [
+      state,
+      actor,
+      reload,
+      invite,
+      updatePermissions,
+      updateDetails,
+      revoke,
+      acceptInvite,
+      declineInvite,
+      leave,
+      cancelLeave,
+      approveLeave,
+      declineLeave,
+    ],
   );
 
   return <CareContext.Provider value={value}>{children}</CareContext.Provider>;

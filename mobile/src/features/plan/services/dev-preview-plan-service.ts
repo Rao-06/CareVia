@@ -32,6 +32,7 @@ function planFor(code: PlanCode): UserPlan {
         ? { status: 'active', periodEnd: new Date(Date.now() + DEMO_PREMIUM_DAYS * 86_400_000).toISOString() }
         : { status: 'none', periodEnd: null },
     features: PLAN_FEATURES[code],
+    plansEnabled: true,
   };
 }
 

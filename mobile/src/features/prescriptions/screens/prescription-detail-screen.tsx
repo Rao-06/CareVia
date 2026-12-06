@@ -190,16 +190,10 @@ export function PrescriptionDetailScreen() {
           <PremiumRequiredNotice message={PREMIUM_REQUIRED_MESSAGES.prescriptionReading} />
         ) : (
           <>
-            <PlanBadge code="premium" />
+            {plan.plansEnabled ? <PlanBadge code="premium" /> : null}
             <AppText color="textSecondary">
               Carevia can read the medicines from your photo. You always check each one before it is added.
             </AppText>
-            {readerAvailable ? (
-              <AppText variant="caption" color="textSecondary">
-                To read it, your photo is sent securely from Carevia&apos;s server to an AI service (Anthropic). It is
-                not used to give medical advice.
-              </AppText>
-            ) : null}
             <GlassButton
               title="Read medicines from photo"
               loading={readState.kind === 'reading'}
@@ -302,11 +296,7 @@ export function PrescriptionDetailScreen() {
           <AppText variant="caption" color="textSecondary">
             Development preview: reading is not switched on, so made-up sample results are used for testing.
           </AppText>
-        ) : (
-          <AppText variant="caption" color="textSecondary">
-            To read it, your photo is sent securely from Carevia&apos;s server to an AI service (Anthropic).
-          </AppText>
-        )}
+        ) : null}
         <AppText variant="caption" color="textSecondary">
           If you choose No, the photo stays saved. You can read it later from this page.
         </AppText>

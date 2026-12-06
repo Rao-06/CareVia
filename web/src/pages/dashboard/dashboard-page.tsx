@@ -1,6 +1,6 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Ban, CalendarPlus, Crown, CreditCard, HeartHandshake, Link2, ShoppingCart, User, UserCheck, Users, Wallet, CircleOff } from 'lucide-react';
+import { AlertTriangle, Ban, CalendarPlus, Crown, CreditCard, HeartHandshake, Link2, ShoppingCart, User, UserCheck, Users, Wallet, CircleOff } from 'lucide-react';
 
 import { ChartCard } from '@/components/charts/chart-card';
 import { DonutChart } from '@/components/charts/donut-chart';
@@ -11,6 +11,8 @@ import { PageHeader } from '@/components/header/page-header';
 import { Card, StatCard } from '@/components/ui';
 import { seriesColor } from '@/config/chart-theme';
 import { getDashboard, type DashboardData } from '@/features/dashboard/api';
+import { getPlans } from '@/features/plans/api';
+import { usePlansMode } from '@/features/plans/plans-mode';
 import { useApiResource } from '@/hooks/use-api-resource';
 import { browserTimeZone, useDateRangeParam } from '@/hooks/use-date-range-param';
 import { usePageMeta } from '@/hooks/use-page-meta';
@@ -48,6 +50,8 @@ export function DashboardPage() {
   const tz = useMemo(browserTimeZone, []);
   const load = useCallback((signal: AbortSignal) => getDashboard(range, tz, granularity, signal), [range, tz, granularity]);
   const { state, reload, refreshing } = useApiResource(load);
+  // Plans off: everything is free, so plan, subscription and sales figures are hidden.
+  const { plansEnabled } = usePlansMode();
 
   const data = state.status === 'ready' ? state.data : null;
   const loading = state.status === 'loading';
@@ -59,6 +63,17 @@ export function DashboardPage() {
         {...meta}
         actions={<DateRangeFilter preset={preset} range={range} onPreset={setPreset} onCustom={setCustom} />}
       />
+
+      {plansEnabled ? (
+        <PremiumPriceNotice />
+      ) : (
+        <p role="status" className="flex flex-wrap items-center gap-2 rounded-card bg-mint px-4 py-3 text-sm text-primary-deep ring-1 ring-emerald/20">
+          <strong className="font-bold">Plans are off:</strong> Carevia is free for everyone, so plan, subscription and sales figures are hidden.
+          <Link to="/plans" className="focus-ring rounded font-bold underline">
+            Plans
+          </Link>
+        </p>
+      )}
 
       {state.status === 'error' ? (
         <Card>
@@ -79,11 +94,16 @@ export function DashboardPage() {
               />
               <StatCard label="Active users" icon={<UserCheck />} loading={loading} value={data?.accounts.active ?? null} caption="Accounts that can sign in" />
               <StatCard label="Deactivated users" icon={<Ban />} loading={loading} value={data?.accounts.deactivated ?? null} caption="Stopped by an administrator" />
-              <StatCard label="Basic users" icon={<User />} loading={loading} value={data?.plans.basic ?? null} caption="On the free plan today" />
-              <StatCard label="Premium users" icon={<Crown />} loading={loading} value={data?.plans.premium ?? null} caption="With Premium running today" />
+              {plansEnabled ? (
+                <>
+                  <StatCard label="Basic users" icon={<User />} loading={loading} value={data?.plans.basic ?? null} caption="On the free plan today" />
+                  <StatCard label="Premium users" icon={<Crown />} loading={loading} value={data?.plans.premium ?? null} caption="With Premium running today" />
+                </>
+              ) : null}
             </div>
           </Section>
 
+          {plansEnabled ? (
           <Section title="Subscriptions and sales" aside={<Link to="/sales" className="focus-ring rounded text-sm font-semibold text-primary hover:underline">Sales and revenue</Link>}>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard label="Active Premium subscriptions" icon={<CreditCard />} loading={loading} value={data?.subscriptions.activePremium ?? null} caption="Premium running today" />
@@ -113,6 +133,7 @@ export function DashboardPage() {
               />
             </div>
           </Section>
+          ) : null}
 
           <Section title="Caregivers">
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -141,12 +162,16 @@ export function DashboardPage() {
               <RegistrationsChart data={data} loading={loading} className="xl:col-span-2" />
               <StatusChart data={data} loading={loading} />
               <CaregiverChart data={data} loading={loading} className="xl:col-span-2" />
-              <PlanMixChart data={data} loading={loading} />
-              <RevenueChart
-                loading={loading}
-                className="xl:col-span-3"
-                data={data ? { range: data.range, currency: data.sales.currency, series: { revenue: data.series.revenue } } : null}
-              />
+              {plansEnabled ? (
+                <>
+                  <PlanMixChart data={data} loading={loading} />
+                  <RevenueChart
+                    loading={loading}
+                    className="xl:col-span-3"
+                    data={data ? { range: data.range, currency: data.sales.currency, series: { revenue: data.series.revenue } } : null}
+                  />
+                </>
+              ) : null}
             </div>
           </Section>
         </div>
@@ -244,5 +269,28 @@ function PlanMixChart({ data, loading, className }: ChartProps) {
       table={{ columns: ['Plan', 'Accounts'], rows: slices.map((s) => [s.label, formatNumber(s.value)]) }}>
       <DonutChart slices={slices} totalLabel="accounts" />
     </ChartCard>
+  );
+}
+
+/**
+ * While Premium has no price, the app can't show one and nobody can pay for
+ * it: say so where every administrator looks first.
+ */
+function PremiumPriceNotice() {
+  const { state } = useApiResource(useCallback((signal: AbortSignal) => getPlans(signal), []));
+  if (state.status !== 'ready') return null;
+  const premium = state.data.plans.find((p) => p.code === 'premium');
+  if (!premium || !premium.active || (premium.priceMinor !== null && premium.periodMonths !== null)) return null;
+  return (
+    <div role="status" className="flex flex-wrap items-start gap-3 rounded-card bg-warning-soft px-4 py-3 text-sm text-warning ring-1 ring-warning/20">
+      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <strong className="font-bold">The Premium price isn’t set.</strong> People using the app see “Price coming soon” and can’t pay for Premium until a
+        super administrator sets the price and how long one payment lasts.
+      </p>
+      <Link to="/plans" className="focus-ring rounded font-bold underline">
+        Set the price in Plans
+      </Link>
+    </div>
   );
 }

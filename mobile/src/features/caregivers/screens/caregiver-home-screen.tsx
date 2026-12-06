@@ -20,6 +20,7 @@ import { firstNameOf } from '@/features/profile/utils/profile-completion';
 import { spacing, useAppTheme } from '@/theme';
 import { formatTime } from '@/utils/date';
 
+import { CareRemindersCard } from '../components/care-reminders-card';
 import { SharedMedicinesCard, SharedPrescriptionsCard } from '../components/shared-records';
 import { useCare } from '../context/care-provider';
 import { careService } from '../services';
@@ -87,6 +88,7 @@ export function CaregiverHomeScreen() {
 
       {/* A caregiver account helps one person. */}
       {state.status === 'ready' && person ? <PersonCard key={person.id} link={person} now={now} /> : null}
+      {state.status === 'ready' && person ? <CareRemindersCard personName={person.patientName} /> : null}
     </Screen>
   );
 }
@@ -157,12 +159,7 @@ function PersonCard({ link, now }: { link: CareLink; now: Date }) {
       </GlassCard>
       {view?.medicines ? <SharedMedicinesCard medicines={view.medicines} schedules={view.schedules} /> : null}
       {view?.prescriptions ? <SharedPrescriptionsCard prescriptions={view.prescriptions} /> : null}
-      <GlassButton
-        title="Reminders for their medicines"
-        variant="secondary"
-        icon={<Ionicons name="alarm-outline" size={ICON_SIZE.md} color={colors.primary} />}
-        onPress={() => router.push('/reminders')}
-      />
+
     </>
   );
 }

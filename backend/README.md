@@ -72,7 +72,7 @@ Run these yourself with `psql`, or the same SQL in pgAdmin. Nobody else needs yo
 
    ```powershell
    $psql = "D:\PostgreSQL\17\bin\psql.exe"
-   foreach ($f in "01-schema","02-admin","03-account-status","04-plans","05-subscriptions","06-plan-benefits","07-payment-requests","08-email","09-email-verification","10-caregiver-accounts") {
+   foreach ($f in "01-schema","02-admin","03-account-status","04-plans","05-subscriptions","06-plan-benefits","07-payment-requests","08-email","09-email-verification","10-caregiver-accounts","11-leave-requests-and-admin-reset","12-account-change-undo","13-plan-offers-and-free-mode","14-account-deletion-grace") {
      & $psql -U carevia_app -d carevia -f "db/$f.sql"
    }
    ```
@@ -93,6 +93,10 @@ Every file in `db/` is safe to run again. None of them deletes existing data.
 | `08-email.sql` | Password reset codes, email preferences, sent-reminder log |
 | `09-email-verification.sql` | Email verification codes for new accounts, and admin sign-in codes |
 | `10-caregiver-accounts.sql` | Caregiver accounts, and medicines or prescription photos caregivers suggest |
+| `11-leave-requests-and-admin-reset.sql` | Caregivers ask before they stop helping, and admins can reset a forgotten password by email |
+| `12-account-change-undo.sql` | “This wasn’t me” links emailed after any password change |
+| `13-plan-offers-and-free-mode.sql` | Extra Premium offers (e.g. Premium Yearly), and the switch that turns plans off so everything is free |
+| `14-account-deletion-grace.sql` | Deleting your own account waits 10 days: signing in before then restores it, after it the email is free to sign up again |
 
 If a newer file hasn't been run yet, the related features answer `503 database_update_needed` instead of failing.
 

@@ -12,6 +12,7 @@ import { useUserActions } from '@/features/users/use-user-actions';
 import { useApiResource } from '@/hooks/use-api-resource';
 import { ApiError } from '@/services/api';
 import { formatDate, formatDateTime } from '@/utils/format';
+import { usePlansMode } from '@/features/plans/plans-mode';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -32,6 +33,7 @@ export function UserDetailsPage() {
   const load = useCallback((signal: AbortSignal) => getUser(id, signal), [id]);
   const { state, reload } = useApiResource(load);
   const actions = useUserActions(() => reload(true));
+  const { plansEnabled } = usePlansMode();
   const crumbs = [
     { label: 'Home', to: '/' },
     { label: 'User management' },
@@ -126,7 +128,7 @@ export function UserDetailsPage() {
           </CardBody>
         </Card>
 
-        <SubscriptionPanel key={user.status} user={user} onChanged={() => reload(true)} />
+        {plansEnabled ? <SubscriptionPanel key={user.status} user={user} onChanged={() => reload(true)} /> : null}
       </div>
 
       <p className="flex items-start gap-2 px-1 text-xs text-ink-secondary">

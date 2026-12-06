@@ -21,15 +21,24 @@ export function CareLinkCard({ link, perspective, onPress }: CareLinkCardProps) 
     perspective === 'patient'
       ? [link.relationship, link.caregiverEmail].filter(Boolean).join(' · ')
       : 'You help with their medicines';
-  const status = perspective === 'patient' ? STATUS_LABELS[link.status] : null;
-  const statusColor = link.status === 'active' ? 'success' : link.status === 'pending' ? 'warning' : 'textSecondary';
+  // Every card shows a status chip, so all cards in a list are the same size.
+  const leaveRequested = link.status === 'active' && Boolean(link.leaveRequestedAt);
+  const status = leaveRequested
+    ? perspective === 'patient'
+      ? 'Wants to stop helping'
+      : 'Waiting for approval to stop'
+    : perspective === 'patient'
+      ? STATUS_LABELS[link.status]
+      : 'You help them';
+  const tone = leaveRequested || link.status === 'pending' ? 'warning' : link.status === 'active' ? 'success' : 'muted';
+  const statusColor = tone === 'warning' ? 'warning' : tone === 'success' ? 'success' : 'textSecondary';
   const statusBg =
-    link.status === 'active' ? colors.successSoft : link.status === 'pending' ? colors.warningSoft : colors.surfaceMuted;
+    tone === 'warning' ? colors.warningSoft : tone === 'success' ? colors.successSoft : colors.surfaceMuted;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}. ${subtitle}${status ? `. ${status}` : ''}`}
+      accessibilityLabel={`${name}. ${subtitle}. ${status}`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
@@ -37,17 +46,17 @@ export function CareLinkCard({ link, perspective, onPress }: CareLinkCardProps) 
       ]}>
       <Avatar name={name} size={44} />
       <View style={styles.text}>
-        <AppText variant="bodyStrong">{name}</AppText>
-        <AppText variant="caption" color="textSecondary" numberOfLines={2}>
+        <AppText variant="bodyStrong" numberOfLines={1}>
+          {name}
+        </AppText>
+        <AppText variant="caption" color="textSecondary" numberOfLines={1}>
           {subtitle}
         </AppText>
-        {status ? (
-          <View style={[styles.chip, { backgroundColor: statusBg }]}>
-            <AppText variant="label" color={statusColor} style={styles.chipText}>
-              {status}
-            </AppText>
-          </View>
-        ) : null}
+        <View style={[styles.chip, { backgroundColor: statusBg }]}>
+          <AppText variant="label" color={statusColor} style={styles.chipText} numberOfLines={1}>
+            {status}
+          </AppText>
+        </View>
       </View>
       <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={colors.textPlaceholder} />
     </Pressable>
@@ -56,7 +65,8 @@ export function CareLinkCard({ link, perspective, onPress }: CareLinkCardProps) 
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 64,
+    alignSelf: 'stretch',
+    minHeight: 96,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,

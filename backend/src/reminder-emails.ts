@@ -123,6 +123,84 @@ export async function sendDueReminderEmails(db: Db, mailer: Mailer, now = new Da
       console.error(`[carevia] reminder email was not sent: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  return sent + (await sendCaregiverReminderEmails(db, mailer, now));
+}
+
+/**
+ * The same, for caregivers who turned reminder emails on: an email at each of
+ * the patient's dose times that isn't marked yet, if the patient shares
+ * today's doses with them ("See today's doses"). Medicine names are included
+ * only if the patient also shares their medicines. Each (caregiver, dose) is
+ * claimed in dose_reminder_emails first, so it is never emailed twice.
+ */
+async function sendCaregiverReminderEmails(db: Db, mailer: Mailer, now: Date): Promise<number> {
+  let links;
+  try {
+    ({ rows: links } = await db.query<{
+      caregiver_id: string;
+      email: string;
+      caregiver_name: string;
+      time_zone: string;
+      patient_user_id: string;
+      patient_name: string;
+      show_names: boolean;
+    }>(
+      `SELECT u.id AS caregiver_id, u.email, l.caregiver_name, u.time_zone, l.patient_user_id, l.patient_name,
+              coalesce((l.permissions ->> 'viewMedicines')::boolean, false) AS show_names
+         FROM email_preferences p
+         JOIN users u ON u.id = p.user_id
+         JOIN care_links l ON l.caregiver_user_id = u.id AND l.status = 'active'
+         JOIN users patient ON patient.id = l.patient_user_id AND patient.status = 'active'
+        WHERE p.dose_reminders AND u.status = 'active'
+          AND coalesce((l.permissions ->> 'viewTodayDoses')::boolean, false)`,
+    ));
+  } catch (error) {
+    if (missingTable(error)) return 0;
+    throw error;
+  }
+
+  let sent = 0;
+  for (const link of links) {
+    const doses = (await patientTodayDoses(db, link.patient_user_id, now)).filter((d) => {
+      const at = new Date(d.scheduledAt).getTime();
+      return !d.record && at <= now.getTime() && now.getTime() - at < REMINDER_LOOKBACK_MINUTES * 60_000;
+    });
+    if (doses.length === 0) continue;
+
+    // Keyed by patient too, so the same dose id of two patients can't clash.
+    const key = (doseId: string) => `care:${link.patient_user_id}:${doseId}`;
+    const { rows: claimed } = await db.query<{ dose_id: string }>(
+      `INSERT INTO dose_reminder_emails (user_id, dose_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING RETURNING dose_id`,
+      [link.caregiver_id, doses.map((d) => key(d.id))],
+    );
+    const fresh = new Set(claimed.map((r) => r.dose_id));
+    const due = doses.filter((d) => fresh.has(key(d.id)));
+    if (due.length === 0) continue;
+
+    const first = link.patient_name.split(' ')[0] || link.patient_name;
+    const time = timeIn(due[0]!.scheduledAt, link.time_zone);
+    const names = due.map((d) => [d.medicineName, d.strength, d.doseAmount ? `(${d.doseAmount})` : null].filter(Boolean).join(' '));
+    const content = brandedEmail({
+      heading: `Time for ${first}'s medicine (${time})`,
+      paragraphs: [
+        `Hello ${link.caregiver_name},`,
+        link.show_names
+          ? due.length === 1
+            ? `It’s time for ${first} to take this medicine:`
+            : `It’s time for ${first} to take these ${due.length} medicines:`
+          : `It’s time for ${first} to take ${due.length === 1 ? 'a medicine' : `${due.length} medicines`}.`,
+        ...(link.show_names ? names.map((n) => `• ${n}`) : []),
+        'Please help them take it. In Carevia you can see whether it has been marked, and mark it if they allowed you to.',
+      ],
+      footer: `You get these emails because you turned on reminder emails in Carevia and ${link.patient_name} shares their doses with you. Turn them off in Reminders at any time. Carevia does not give medical advice.`,
+    });
+    try {
+      await mailer.send({ to: link.email, subject: `Carevia: time for ${first}'s medicine at ${time}`, ...content });
+      sent++;
+    } catch (error) {
+      console.error(`[carevia] caregiver reminder email was not sent: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   return sent;
 }
 

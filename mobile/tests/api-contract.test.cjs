@@ -175,7 +175,15 @@ const mod = (p) => load(resolve(p, root));
   assert.ok(Array.isArray(view.todayDoses));
   await assert.rejects(careService.listEvents(helper, link.id), (e) => e instanceof CareError);
   assert.strictEqual((await careService.listForCaregiver(helper)).length, 1);
+  // Stopping is a request the patient approves; access stays until then.
+  const asked = await careService.leave(helper, link.id);
+  assert.deepStrictEqual([asked.status, Boolean(asked.leaveRequestedAt)], ['active', true]);
+  assert.ok(await careService.getPatientView(helper, link.id, new Date()));
+  assert.strictEqual((await careService.cancelLeave(helper, link.id)).leaveRequestedAt, null);
   await careService.leave(helper, link.id);
+  await authService.signIn({ email: 'ayesha@example.com', password: 'Passw0rd!x' });
+  assert.strictEqual((await careService.approveLeave(patient, link.id)).status, 'left');
+  await authService.signIn({ email: 'ali@example.com', password: 'Passw0rd!y' });
   await assert.rejects(careService.getPatientView(helper, link.id, new Date()), (e) => e instanceof CareError && /no longer have access/.test(e.message));
 
   // Reader: server without an AI key reports "unavailable" honestly (no photo upload in Node, so use a fake id)

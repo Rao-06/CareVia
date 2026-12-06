@@ -8,6 +8,7 @@ import type { Db } from './db.js';
 import { createMailer, type Mailer } from './email.js';
 import { requireAuth } from './http/auth.js';
 import { errorHandler, notFound } from './http/errors.js';
+import { passwordUndoRoutes } from './password-undo.js';
 import { emailPreferencesRoutes } from './reminder-emails.js';
 import { authRoutes } from './routes/auth.js';
 import { careRoutes } from './routes/care.js';
@@ -58,14 +59,16 @@ export function createApp({ config, db, reader, mailer }: AppDeps) {
   app.use('/admin', adminRoutes(config, db, uploads, email));
 
   app.use('/auth', authRoutes(config, db, email));
+  // "This wasn't me" links from password-change emails: a page, no sign-in.
+  app.use('/account/secure', passwordUndoRoutes(db, email));
   app.use('/profile', auth, profileRoutes(db, uploads));
   app.use('/plan', auth, planRoutes(db, uploads));
-  app.use('/medicines', auth, medicineRoutes(db));
+  app.use('/medicines', auth, medicineRoutes(db, email));
   app.use('/prescriptions', auth, prescriptionRoutes(db, uploads, reader));
   app.use('/care', auth, careRoutes(db, email, uploads));
   app.use('/reports', auth, reportRoutes(email));
   app.use('/email-preferences', auth, emailPreferencesRoutes(db, email));
-  app.use('/', auth, scheduleRoutes(db));
+  app.use('/', auth, scheduleRoutes(db, email));
 
   app.use((_req, _res) => {
     throw notFound('This address does not exist.');

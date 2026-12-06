@@ -41,7 +41,15 @@ export interface UserPlan {
     periodEnd: string | null;
   };
   features: PlanFeatures;
+  /**
+   * False when a super administrator turned plans off: every feature is then
+   * free for everyone, and the app hides plans and prices.
+   */
+  plansEnabled: boolean;
 }
+
+/** Every feature, for everyone, while plans are turned off. */
+const ALL_FEATURES: PlanFeatures = { prescriptionReading: true, callReminders: true };
 
 /** Postgres "table does not exist": a database where db/04 or db/05 hasn't been run. */
 const missingTable = (error: unknown) => (error as { code?: string } | null)?.code === '42P01';
@@ -82,15 +90,39 @@ export async function userPlan(db: Queryable, userId: string): Promise<UserPlan>
     if (!missingTable(error)) throw error;
   }
 
-  return { code, name, subscription: { status, periodEnd }, features: PLAN_FEATURES[code] };
+  const enabled = await plansEnabled(db);
+  return {
+    code,
+    name,
+    subscription: { status, periodEnd },
+    features: enabled ? PLAN_FEATURES[code] : ALL_FEATURES,
+    plansEnabled: enabled,
+  };
+}
+
+/**
+ * Whether plans are on (db/13-plan-offers-and-free-mode.sql, app_settings).
+ * On by default, and on when the setting isn't set up yet.
+ */
+export async function plansEnabled(db: Queryable): Promise<boolean> {
+  try {
+    const { rows } = await db.query<{ value: unknown }>(`SELECT value FROM app_settings WHERE key = 'plans_enabled'`);
+    return rows[0] ? rows[0].value !== false : true;
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+    return true;
+  }
 }
 
 /** One plan as the app shows it, from the admin Plans page. */
 export interface PlanSummary {
-  code: PlanCode;
+  /** "basic", "premium", or the code of another Premium offer (e.g. "premium-yearly"). */
+  code: string;
+  /** Basic is free; every other plan is a Premium offer and unlocks the same Premium features. */
+  tier: PlanCode;
   name: string;
   description: string | null;
-  /** Null for Basic (free), or while Premium's price hasn't been set. */
+  /** Null for Basic (free), or while an offer's price hasn't been set. */
   price: { amountMinor: number; currency: string; periodMonths: number } | null;
   /** Selling points written by an administrator. Null before db/06-plan-benefits.sql. */
   benefits: string[] | null;
@@ -99,15 +131,16 @@ export interface PlanSummary {
 }
 
 /**
- * Both plans, for the app's plan screen and upgrade message. Read-only, and
- * holds nothing private: the same facts the admin Plans page shows, minus
- * account counts and who changed what.
+ * Basic and every Premium offer that is shown (not hidden), for the app's plan
+ * screen and upgrade message. Read-only, and holds nothing private: the same
+ * facts the admin Plans page shows, minus account counts and who changed what.
  */
 export async function planSummaries(db: Queryable): Promise<PlanSummary[]> {
-  const features = (code: PlanCode) =>
-    APP_FEATURES.filter((f) => f.plan === code && f.availability === 'in_app').map(({ key, label, description }) => ({ key, label, description }));
+  const features = (tier: PlanCode) =>
+    APP_FEATURES.filter((f) => f.plan === tier && f.availability === 'in_app').map(({ key, label, description }) => ({ key, label, description }));
   const fallback = (code: PlanCode): PlanSummary => ({
     code,
+    tier: code,
     name: DEFAULT_NAMES[code],
     description: null,
     price: null,
@@ -116,30 +149,39 @@ export async function planSummaries(db: Queryable): Promise<PlanSummary[]> {
   });
   try {
     const { rows } = await db.query<{
-      code: PlanCode;
+      code: string;
       name: string;
       description: string | null;
       price_minor: number | null;
       currency: string;
       period_months: number | null;
       benefits: unknown;
+      active: unknown;
+      sort_order: unknown;
     }>(
-      // to_jsonb(p) -> 'benefits': null, not an error, before db/06 adds the column.
-      `SELECT code, name, description, price_minor, currency, period_months, to_jsonb(p) -> 'benefits' AS benefits FROM plans p`,
+      // to_jsonb(p): columns added by later updates (benefits: db/06; active, sort_order: db/13) are null, not an error, before they run.
+      `SELECT code, name, description, price_minor, currency, period_months, to_jsonb(p) -> 'benefits' AS benefits,
+              to_jsonb(p) -> 'active' AS active, to_jsonb(p) -> 'sort_order' AS sort_order
+         FROM plans p`,
     );
-    return (['basic', 'premium'] as const).map((code) => {
-      const row = rows.find((r) => r.code === code);
-      if (!row) return fallback(code);
-      const priced = code === 'premium' && row.price_minor !== null && row.period_months !== null;
+    const order = (r: { code: string; sort_order: unknown }) =>
+      r.code === 'basic' ? -2 : r.code === 'premium' ? -1 : Number(r.sort_order ?? 0);
+    const shown = rows.filter((r) => r.code === 'basic' || r.active !== false).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
+    const list = shown.map((row): PlanSummary => {
+      const tier: PlanCode = row.code === 'basic' ? 'basic' : 'premium';
+      const priced = tier === 'premium' && row.price_minor !== null && row.period_months !== null;
       return {
-        code,
+        code: row.code,
+        tier,
         name: row.name,
         description: row.description,
         price: priced ? { amountMinor: Number(row.price_minor), currency: row.currency, periodMonths: Number(row.period_months) } : null,
         benefits: Array.isArray(row.benefits) ? (row.benefits as string[]) : null,
-        features: features(code),
+        features: features(tier),
       };
     });
+    if (!list.some((p) => p.code === 'basic')) list.unshift(fallback('basic'));
+    return list;
   } catch (error) {
     if (!missingTable(error)) throw error;
     return [fallback('basic'), fallback('premium')];

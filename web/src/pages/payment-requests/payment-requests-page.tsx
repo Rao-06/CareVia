@@ -177,6 +177,12 @@ function RequestCard({ request: r, onOpen }: { request: PaymentRequest; onOpen: 
           <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+          {r.plan ? (
+            <>
+              <dt className="text-ink-secondary">Plan</dt>
+              <dd className="font-medium text-ink">{r.plan.name}</dd>
+            </>
+          ) : null}
           <dt className="text-ink-secondary">Paid by</dt>
           <dd className="font-medium text-ink">{REQUEST_METHOD_LABELS[r.method]}</dd>
           <dt className="text-ink-secondary">Transaction ID</dt>
@@ -232,7 +238,11 @@ const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
 function ApproveDialog({ request, list, onClose, onDone }: { request: PaymentRequest; list: PaymentRequestList; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const { currency, priceMinor, periodDays } = list.premium;
+  // Suggested from the offer the patient chose; older requests use the main Premium plan.
+  const offer = request.plan;
+  const currency = offer?.currency ?? list.premium.currency;
+  const priceMinor = offer?.priceMinor ?? list.premium.priceMinor;
+  const periodDays = offer?.periodDays ?? list.premium.periodDays;
   const digits = minorDigits(currency);
   const presets = DAY_PRESETS.includes(periodDays) ? DAY_PRESETS : [periodDays, ...DAY_PRESETS].sort((a, b) => a - b);
   const [days, setDays] = useState(String(periodDays));
@@ -280,7 +290,13 @@ function ApproveDialog({ request, list, onClose, onDone }: { request: PaymentReq
       title="Approve payment and give Premium"
       description={
         <>
-          For <strong className="text-ink">{request.user.fullName}</strong> ({request.user.email}). The payment is recorded with transaction ID{' '}
+          For <strong className="text-ink">{request.user.fullName}</strong> ({request.user.email})
+          {offer ? (
+            <>
+              , who chose <strong className="text-ink">{offer.name}</strong>
+            </>
+          ) : null}
+          . The payment is recorded with transaction ID{' '}
           <code className="font-mono text-ink">{request.transactionId}</code> and saved in the audit log.
         </>
       }

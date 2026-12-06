@@ -63,6 +63,26 @@ const SCHEMA_STEPS = [
     check: `SELECT to_regclass('public.email_verifications') IS NOT NULL AND to_regclass('public.admin_login_codes') IS NOT NULL AS ok`,
   },
   { file: '10-caregiver-accounts.sql', label: 'Caregiver accounts and suggestions', check: `SELECT to_regclass('public.care_suggestions') IS NOT NULL AS ok` },
+  {
+    file: '11-leave-requests-and-admin-reset.sql',
+    label: 'Caregiver leave requests and admin account recovery',
+    check: `SELECT to_regclass('public.admin_password_resets') IS NOT NULL AS ok`,
+  },
+  {
+    file: '12-account-change-undo.sql',
+    label: '“This wasn’t me” links after an account change',
+    check: `SELECT to_regclass('public.password_change_undos') IS NOT NULL AS ok`,
+  },
+  {
+    file: '13-plan-offers-and-free-mode.sql',
+    label: 'Extra Premium offers, and turning plans off',
+    check: `SELECT to_regclass('public.app_settings') IS NOT NULL AS ok`,
+  },
+  {
+    file: '14-account-deletion-grace.sql',
+    label: '10 days to change your mind after deleting your account',
+    check: `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'delete_after') AS ok`,
+  },
 ] as const;
 
 /** How "trust proxy" is set, in words (never the addresses themselves). */

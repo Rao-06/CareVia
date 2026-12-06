@@ -113,6 +113,8 @@ export interface CareLink {
   createdAt: string;
   updatedAt: string;
   acceptedAt: string | null;
+  /** The caregiver asked to stop helping; the patient decides. */
+  leaveRequestedAt: string | null;
 }
 
 export interface CareEvent {
@@ -206,6 +208,7 @@ export function toCareLink(r: Row): CareLink {
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
     acceptedAt: isoOrNull(r.accepted_at),
+    leaveRequestedAt: isoOrNull(r.leave_requested_at),
   };
 }
 

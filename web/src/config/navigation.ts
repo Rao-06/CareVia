@@ -42,6 +42,8 @@ export interface NavItem {
   module: number;
   /** Shown only to super administrators (the backend checks this too). */
   superAdminOnly?: boolean;
+  /** Only meaningful while plans are on: hidden when a super administrator turns plans off. */
+  planRelated?: boolean;
 }
 
 export interface NavSection {
@@ -61,8 +63,8 @@ export const NAVIGATION: NavSection[] = [
     label: 'User management',
     items: [
       { path: '/users', label: 'All users', description: 'Every Carevia account: search, filter and manage.', icon: Users, module: 6 },
-      { path: '/users/basic', label: 'Basic users', description: 'Accounts on the free Basic plan.', icon: User, module: 6 },
-      { path: '/users/premium', label: 'Premium users', description: 'Accounts with a Premium subscription.', icon: Crown, module: 6 },
+      { path: '/users/basic', label: 'Basic users', description: 'Accounts on the free Basic plan.', icon: User, module: 6, planRelated: true },
+      { path: '/users/premium', label: 'Premium users', description: 'Accounts with a Premium subscription.', icon: Crown, module: 6, planRelated: true },
       { path: '/caregivers', label: 'Caregivers', description: 'Caregiver accounts and their connections to patients.', icon: HeartHandshake, module: 11 },
     ],
   },
@@ -70,17 +72,17 @@ export const NAVIGATION: NavSection[] = [
     label: 'Subscription management',
     items: [
       { path: '/plans', label: 'Plans', description: 'What the Basic and Premium plans include.', icon: Layers, module: 8 },
-      { path: '/payment-requests', label: 'Payment requests', description: 'Payments sent from the app: check the transaction ID and screenshot, then approve or reject.', icon: Receipt, module: 16 },
-      { path: '/subscriptions', label: 'Subscriptions', description: 'Who is subscribed to which plan, and since when.', icon: CreditCard, module: 9 },
-      { path: '/sales', label: 'Sales and revenue', description: 'Premium sales and verified revenue.', icon: TrendingUp, module: 10 },
+      { path: '/payment-requests', label: 'Payment requests', description: 'Payments sent from the app: check the transaction ID and screenshot, then approve or reject.', icon: Receipt, module: 16, planRelated: true },
+      { path: '/subscriptions', label: 'Subscriptions', description: 'Who is subscribed to which plan, and since when.', icon: CreditCard, module: 9, planRelated: true },
+      { path: '/sales', label: 'Sales and revenue', description: 'Premium sales and verified revenue.', icon: TrendingUp, module: 10, planRelated: true },
     ],
   },
   {
     label: 'Reports',
     items: [
       { path: '/reports/users', label: 'User reports', description: 'Registrations, plans and account status for a date range.', icon: FileUser, module: 12 },
-      { path: '/reports/subscriptions', label: 'Subscription reports', description: 'Subscriptions started, active and expired.', icon: FileText, module: 12 },
-      { path: '/reports/sales', label: 'Sales reports', description: 'Premium sales and verified revenue for a date range.', icon: FileSpreadsheet, module: 12 },
+      { path: '/reports/subscriptions', label: 'Subscription reports', description: 'Subscriptions started, active and expired.', icon: FileText, module: 12, planRelated: true },
+      { path: '/reports/sales', label: 'Sales reports', description: 'Premium sales and verified revenue for a date range.', icon: FileSpreadsheet, module: 12, planRelated: true },
       { path: '/reports/caregivers', label: 'Caregiver reports', description: 'Caregiver accounts and connections.', icon: FileHeart, module: 12 },
       { path: '/reports/platform', label: 'Platform reports', description: 'Overall platform usage, without any medical data.', icon: FileBarChart, module: 12 },
     ],
@@ -100,6 +102,9 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
 ];
+
+/** Plan pages that are hidden while plans are off. */
+export const isPlanPage = (pathname: string) => NAV_ITEMS.some((i) => i.planRelated && i.path === pathname);
 
 export const NAV_ITEMS: (NavItem & { section: string })[] = NAVIGATION.flatMap((s) => s.items.map((i) => ({ ...i, section: s.label })));
 

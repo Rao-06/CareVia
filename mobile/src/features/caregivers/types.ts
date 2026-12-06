@@ -43,6 +43,11 @@ export interface CareLink {
   createdAt: string;
   updatedAt: string;
   acceptedAt: string | null;
+  /**
+   * Set when the caregiver asked to stop helping. The link stays active until
+   * the patient approves (it then ends) or asks them to keep helping.
+   */
+  leaveRequestedAt?: string | null;
 }
 
 export type CareEventType =
@@ -53,6 +58,8 @@ export type CareEventType =
   | 'revoked'
   | 'cancelled'
   | 'left'
+  | 'leave_requested'
+  | 'leave_declined'
   | 'dose_recorded'
   | 'suggested'
   | 'suggestion_kept'
@@ -172,7 +179,14 @@ export interface CareService {
   previewInvite(caregiver: CareActor, code: string): Promise<InvitePreview>;
   acceptInvite(caregiver: CareActor, code: string): Promise<CareLink>;
   declineInvite(caregiver: CareActor, code: string): Promise<void>;
-  leave(caregiver: CareActor, linkId: string): Promise<void>;
+  /** Asks the patient to approve stopping. Access stays until they decide. */
+  leave(caregiver: CareActor, linkId: string): Promise<CareLink>;
+  /** Withdraws the caregiver's request to stop helping. */
+  cancelLeave(caregiver: CareActor, linkId: string): Promise<CareLink>;
+  /** Patient side: lets the caregiver stop (the link ends). */
+  approveLeave(patient: CareActor, linkId: string): Promise<CareLink>;
+  /** Patient side: asks the caregiver to keep helping (the request is cleared). */
+  declineLeave(patient: CareActor, linkId: string): Promise<CareLink>;
   getPatientView(caregiver: CareActor, linkId: string, now: Date): Promise<PatientView>;
   recordDose(caregiver: CareActor, linkId: string, doseId: string, action: DoseAction, now: Date): Promise<void>;
   undoDose(caregiver: CareActor, linkId: string, doseId: string, now: Date): Promise<void>;

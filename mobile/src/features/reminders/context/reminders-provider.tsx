@@ -7,10 +7,12 @@ import { isCaregiverAccount } from '@/features/auth/types';
 import { useCare } from '@/features/caregivers/context/care-provider';
 import { careService } from '@/features/caregivers/services';
 import { useMedicines } from '@/features/medicines/context/medicines-provider';
+import type { Medicine } from '@/features/medicines/types';
 import { usePlan } from '@/features/plan/context/plan-provider';
 import { useSchedules } from '@/features/schedules/context/schedules-provider';
 
 import { DEFAULT_REMINDER_SETTINGS } from '../constants';
+import { findNewMedicines, newMedicineNotice } from '../logic/new-medicines';
 import { planCareReminders, type CaredPerson } from '../logic/plan-care-reminders';
 import { planReminders } from '../logic/plan-reminders';
 import { dosesForReminderAction } from '../logic/reminder-actions';
@@ -21,13 +23,17 @@ import {
   getNotificationPermission,
   requestExactAlarmPermission,
   requestNotificationPermission,
+  showNoticeNow,
   syncReminders,
 } from '../services/notification-scheduler';
+import { loadKnownMedicines, saveKnownMedicines } from '../services/known-medicines-store';
 import { onReminderAction, takeReminderActions } from '../services/reminder-action-queue';
 import { loadReminderSettings, saveReminderSettings } from '../services/settings-store';
 import type { ExactAlarmPermission, NotificationPermission, PlannedReminder, ReminderSettings } from '../types';
 
 const SYNC_DEBOUNCE_MS = 500;
+/** While Carevia is open, plan again this often: picks up a person's new medicines and times (caregivers). */
+const REFRESH_MS = 15 * 60_000;
 
 export type SyncStatus =
   | { state: 'idle' }
@@ -63,11 +69,13 @@ const RemindersContext = createContext<RemindersContextValue | null>(null);
 export function RemindersProvider({ children }: { children: ReactNode }) {
   const medicines = useMedicines();
   const schedules = useSchedules();
-  const callsAllowed = usePlan().can('callReminders');
+  const planAllowsCalls = usePlan().can('callReminders');
   const sessionUser = useAuth().session?.user ?? null;
   const userId = sessionUser?.id ?? null;
   // A caregiver account gets reminders for the people it helps, not for itself.
   const caregiver = isCaregiverAccount(sessionUser);
+  // Call reminders are Premium, and caregiver accounts have no plans.
+  const callsAllowed = planAllowsCalls && !caregiver;
   const care = useCare();
   const [settings, setSettings] = useState<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
@@ -131,14 +139,20 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         setPlanTime(new Date());
       }
     });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') setPlanTime(new Date());
+    }, REFRESH_MS);
     return () => {
       mounted = false;
       subscription.remove();
+      clearInterval(timer);
     };
   }, []);
 
   // Caregiver: the planned doses each person shared ("See today's doses"), read again when planning moves on.
   const [cared, setCared] = useState<CaredPerson[] | null>(null);
+  // The medicines each person shares, to announce new ones on this phone.
+  const [caredMedicines, setCaredMedicines] = useState<{ linkId: string; name: string; medicines: Medicine[] }[]>([]);
   const { actor, peopleICareFor, state: careState } = care;
   useEffect(() => {
     if (!caregiver || !actor || careState.status !== 'ready') return;
@@ -147,14 +161,40 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
       peopleICareFor.map((link) =>
         careService
           .getPatientView(actor, link.id, planTime)
-          .then((view): CaredPerson => ({ linkId: link.id, name: link.patientName, doses: view.upcomingDoses ?? view.todayDoses ?? [] }))
-          .catch((): CaredPerson => ({ linkId: link.id, name: link.patientName, doses: [] })),
+          .then((view) => ({
+            person: { linkId: link.id, name: link.patientName, doses: view.upcomingDoses ?? view.todayDoses ?? [] } as CaredPerson,
+            medicines: view.medicines,
+          }))
+          .catch(() => ({ person: { linkId: link.id, name: link.patientName, doses: [] } as CaredPerson, medicines: null })),
       ),
-    ).then((people) => active && setCared(people));
+    ).then((results) => {
+      if (!active) return;
+      setCared(results.map((r) => r.person));
+      setCaredMedicines(
+        results.flatMap((r) => (r.medicines ? [{ linkId: r.person.linkId, name: r.person.name, medicines: r.medicines }] : [])),
+      );
+    });
     return () => {
       active = false;
     };
   }, [caregiver, actor, careState.status, peopleICareFor, planTime]);
+
+  // Caregiver: a notification when a person adds a medicine (seen since the last check on this phone).
+  const noticesOn = caregiver && settingsLoaded && settings.enabled && permission.status === 'granted';
+  const showNames = settings.showMedicineNames;
+  useEffect(() => {
+    if (!noticesOn || !userId) return;
+    void (async () => {
+      for (const person of caredMedicines) {
+        const known = await loadKnownMedicines(userId, person.linkId);
+        const { added, remember } = findNewMedicines(known, person.medicines);
+        await saveKnownMedicines(userId, person.linkId, remember);
+        if (added.length === 0) continue;
+        const notice = newMedicineNotice(person.name, added, showNames);
+        await showNoticeNow({ key: `${person.linkId}:${added.map((m) => m.id).join(',')}`, ...notice }).catch(() => undefined);
+      }
+    })();
+  }, [noticesOn, userId, caredMedicines, showNames]);
 
   const dataReady = caregiver
     ? settingsLoaded && cared !== null

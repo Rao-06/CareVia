@@ -38,13 +38,14 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 export function PatientViewScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { actor, leave } = useCare();
+  const { actor, leave, cancelLeave } = useCare();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [version, setVersion] = useState(0);
   const [busyDose, setBusyDose] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [sent, setSent] = useState<CareSuggestion[]>([]);
 
@@ -122,23 +123,58 @@ export function PatientViewScreen() {
     }
   };
 
+  // Stopping needs the patient's approval: this only sends the request, and
+  // access stays as it is until they decide.
   const onLeave = async () => {
     setLeaving(true);
+    setActionError(null);
     try {
       await leave(link.id);
-      setConfirmLeave(false);
-      router.back();
+      refresh();
     } catch (e) {
+      setActionError(toCareErrorMessage(e));
+    } finally {
       setConfirmLeave(false);
       setLeaving(false);
-      setActionError(toCareErrorMessage(e));
     }
   };
+
+  const onCancelLeave = async () => {
+    setCancelling(true);
+    setActionError(null);
+    try {
+      await cancelLeave(link.id);
+      refresh();
+    } catch (e) {
+      setActionError(toCareErrorMessage(e));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const firstName = link.patientName.split(' ')[0] || link.patientName;
+  const leaveRequested = Boolean(link.leaveRequestedAt);
 
   const nothingShared = !view.medicines && !view.todayDoses && !view.health;
 
   return (
     <Screen header={header}>
+      {leaveRequested ? (
+        <GlassCard>
+          <View style={styles.waitHead}>
+            <Ionicons name="hourglass-outline" size={ICON_SIZE.md} color={colors.warning} />
+            <AppText variant="heading" style={styles.flex}>
+              Waiting for {firstName} to approve
+            </AppText>
+          </View>
+          <AppText color="textSecondary">
+            You asked to stop helping {link.patientName}. We emailed them; until they approve, you still see what they
+            share and they still count on you.
+          </AppText>
+          <GlassButton title="Cancel my request" variant="outline" loading={cancelling} onPress={onCancelLeave} />
+        </GlassCard>
+      ) : null}
+      {actionError && !view.todayDoses ? <NoticeBanner tone="danger" message={actionError} /> : null}
       <NoticeBanner
         tone="info"
         message={`${link.patientName} chose what to share with you. Carevia does not give medical advice — if you are worried, contact their doctor.`}
@@ -275,20 +311,25 @@ export function PatientViewScreen() {
         </GlassCard>
       ) : null}
 
-      <GlassButton
-        title="Stop helping"
-        variant="dangerGhost"
-        icon={<Ionicons name="exit-outline" size={ICON_SIZE.md} color={colors.danger} />}
-        onPress={() => setConfirmLeave(true)}
-      />
+      {leaveRequested ? null : (
+        <GlassButton
+          title="Stop helping"
+          variant="dangerGhost"
+          icon={<Ionicons name="exit-outline" size={ICON_SIZE.md} color={colors.danger} />}
+          onPress={() => setConfirmLeave(true)}
+        />
+      )}
 
       <GlassModal
         visible={confirmLeave}
         title={`Stop helping ${link.patientName}?`}
         closeLabel="Keep helping"
         onClose={() => setConfirmLeave(false)}
-        actions={<GlassButton title="Stop helping" variant="danger" loading={leaving} onPress={onLeave} />}>
-        <AppText>You will no longer see their information. They can invite you again later.</AppText>
+        actions={<GlassButton title="Ask to stop" variant="danger" loading={leaving} onPress={onLeave} />}>
+        <AppText>
+          {firstName} will get an email and must approve before you stop. Until then you keep helping and still see
+          what they share. Once approved, you will no longer see their information; they can invite you again later.
+        </AppText>
       </GlassModal>
     </Screen>
   );
@@ -313,6 +354,11 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  waitHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   sent: {
     gap: spacing.xs,

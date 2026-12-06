@@ -123,13 +123,15 @@ export function GlassButton({
         styles.base,
         {
           minHeight: height,
-          paddingHorizontal: size === 'md' ? spacing.xl : spacing.lg,
+          paddingHorizontal: flex ? spacing.md : size === 'md' ? spacing.xl : spacing.lg,
           backgroundColor: isDisabled && !textOnly ? colors.disabled : pressed ? v.bgPressed : v.bg,
           borderColor: isDisabled && !textOnly ? 'transparent' : v.border,
           boxShadow: filled && !isDisabled && !pressed ? shadows.button : undefined,
           transform: [{ scale: pressed && !isDisabled ? 0.98 : 1 }],
         },
-        stretch
+        // Buttons sharing a row fill its height, so neighbours are always the same size
+        // even when one label wraps onto two lines.
+        stretch || flex
           ? styles.stretch
           : styles[align ?? (variant === 'ghost' || variant === 'dangerGhost' ? 'center' : 'start')],
         flex && styles.flex,
@@ -188,6 +190,7 @@ const styles = StyleSheet.create({
   },
   flex: {
     flexGrow: 1,
+    flexShrink: 1,
     flexBasis: 140,
   },
   gradient: {

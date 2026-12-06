@@ -305,6 +305,36 @@ try {
     const hash = (await db.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE email = 'reset@example.com'`)).rows[0]!.password_hash;
     assert.ok(await bcrypt.compare('NewPassw0rd', hash) && !(await bcrypt.compare('OldPassw0rd', hash)));
 
+    // "This wasn't me": the changed-password email carries a one-time link that undoes the change.
+    const changed = outbox.at(-1)!;
+    const token = /\/account\/secure\/([\w-]+)/.exec(changed.text)?.[1];
+    assert.ok(token, 'the email has a "This was not me" link');
+    assert.ok(changed.html.includes('This wasn’t me'), 'shown as a button');
+    const pageAt = `${base}/account/secure/${token}`;
+    const opened = await fetch(pageAt);
+    assert.equal(opened.status, 200);
+    // On plain http the form must post back over http (an https upgrade made Save do nothing).
+    assert.ok(!/upgrade-insecure-requests/.test(opened.headers.get('content-security-policy') ?? ''), 'no https upgrade on http');
+    assert.match(opened.headers.get('content-security-policy') ?? '', /form-action 'self'/);
+    assert.match(await opened.text(), /Secure your account/);
+    const post = (fields: Record<string, string>) =>
+      fetch(pageAt, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) });
+    const mismatch = await post({ newPassword: 'MyOwnPassw0rd', repeat: 'Different1' });
+    assert.equal(mismatch.status, 400);
+    assert.match(await mismatch.text(), /do not match/);
+    assert.equal((await post({ newPassword: 'short', repeat: 'short' })).status, 400, 'too short');
+    const undone = await post({ newPassword: 'MyOwnPassw0rd', repeat: 'MyOwnPassw0rd' });
+    assert.equal(undone.status, 200);
+    assert.match(await undone.text(), /The change was undone/);
+    const open = await db.query(`SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = 'reset@example.com' AND s.revoked_at IS NULL`);
+    assert.equal(open.rows.length, 0, 'signed out everywhere');
+    const secured = (await db.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE email = 'reset@example.com'`)).rows[0]!.password_hash;
+    assert.ok(await bcrypt.compare('MyOwnPassw0rd', secured) && !(await bcrypt.compare('NewPassw0rd', secured)), 'the changed password stops working');
+    assert.equal(outbox.at(-1)!.subject, 'Your Carevia account is secure again');
+    assert.ok(!/account\/secure/.test(outbox.at(-1)!.text), 'the confirmation has no new link');
+    assert.equal((await fetch(pageAt)).status, 410, 'a link works once');
+    assert.equal((await fetch(`${base}/account/secure/not-a-real-link-at-all-xyz`)).status, 410);
+
     ok(await call('POST', '/auth/password-reset', { json: { email: 'reset@example.com' } }), 202);
     assert.equal((await call('POST', '/auth/password-reset', { json: { email: 'reset@example.com' } })).status, 429, 'at most 3 codes an hour per email');
   });
@@ -388,6 +418,7 @@ try {
       name: 'Basic',
       subscription: { status: 'none', periodEnd: null },
       features: { prescriptionReading: false, callReminders: false },
+      plansEnabled: true,
     });
     await setPremium('ayesha@example.com', 'active');
     const premium = ok(await call('GET', '/plan', { token: ayesha })).plan;
@@ -793,6 +824,88 @@ try {
     } finally {
       off.server.close();
     }
+  });
+
+  await check('caregivers: emailed about new medicines and times, and at the patient’s dose times when turned on', async () => {
+    // Sign-ups on a fresh server: the earlier checks used up this server's sign-up allowance.
+    const fresh = await start(fakeReader, fakeMailer);
+    const post = async (url: string, json: unknown) => {
+      const r = await fetch(fresh.base + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) });
+      return { status: r.status, body: (await r.json()) as any };
+    };
+    let mom = '';
+    let omar = '';
+    const perms = { viewMedicines: true, viewTodayDoses: true, recordDoses: false, viewHealthInfo: false };
+    let invite: any;
+    try {
+      ok(await post('/auth/register', { fullName: 'Zara Malik', email: 'zara@example.com', phone: '', password: 'Passw0rd!z', timeZone: 'UTC' }), 201);
+      mom = ok(await post('/auth/verify-email', { email: 'zara@example.com', code: codeIn('zara@example.com') })).token;
+      invite = ok(await call('POST', '/care/links', { token: mom, json: { caregiverName: 'Omar', caregiverEmail: 'omar@example.com', relationship: 'Son', permissions: perms } }), 201);
+      ok(await post('/auth/register-caregiver', { code: invite.inviteCode, fullName: 'Omar Malik', phone: '', password: 'Passw0rd!o', timeZone: 'UTC' }), 201);
+      omar = ok(await post('/auth/verify-email', { email: 'omar@example.com', code: codeIn('omar@example.com') })).token;
+    } finally {
+      fresh.server.close();
+    }
+    const toOmar = () => outbox.filter((e) => e.to === 'omar@example.com');
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+
+    const med = ok(await call('POST', '/medicines', { token: mom, json: { input: { ...medInput, name: 'Caredol' } } }), 201);
+    await settle();
+    assert.ok(toOmar().some((e) => /Zara added a medicine: Caredol/.test(e.subject)), 'told about the new medicine');
+    const at = new Date(Math.ceil((Date.now() + 3 * 60_000) / 60_000) * 60_000);
+    ok(await call('PUT', `/medicines/${med.id}/schedule`, { token: mom, json: { type: 'fixed', times: [at.toISOString().slice(11, 16)], frequency: { kind: 'daily' }, startDate: at.toISOString().slice(0, 10), endDate: null, dueWindowMinutes: 60 } }));
+    await settle();
+    assert.ok(toOmar().some((e) => /Caredol: times set/.test(e.subject)), 'told about the times');
+
+    const due = new Date(at.getTime() + 60_000);
+    const doseMails = () => toOmar().filter((e) => /time for Zara's medicine/.test(e.subject));
+    await sendDueReminderEmails(db, fakeMailer, due);
+    assert.equal(doseMails().length, 0, 'off until the caregiver turns reminder emails on');
+    ok(await call('PUT', '/email-preferences', { token: omar, json: { doseReminders: true } }));
+    await sendDueReminderEmails(db, fakeMailer, due);
+    await sendDueReminderEmails(db, fakeMailer, new Date(due.getTime() + 60_000));
+    assert.equal(doseMails().length, 1, 'once per dose');
+    assert.match(doseMails()[0]!.text, /Caredol/);
+
+    // Without "See my medicines" the caregiver hears nothing about new medicines, and dose emails don't name them.
+    ok(await call('PUT', `/care/links/${invite.id}/permissions`, { token: mom, json: { ...perms, viewMedicines: false } }));
+    const before = toOmar().length;
+    ok(await call('POST', '/medicines', { token: mom, json: { input: { ...medInput, name: 'Secretol' } } }), 201);
+    await settle();
+    assert.equal(toOmar().length, before);
+    ok(await call('PUT', '/email-preferences', { token: omar, json: { doseReminders: false } }));
+
+    // Stopping is a request: the patient is emailed and decides; access stays until then.
+    const toZara = () => outbox.filter((e) => e.to === 'zara@example.com');
+    const asked = ok(await call('POST', `/care/caring/${invite.id}/leave`, { token: omar }), 202);
+    assert.deepEqual([asked.status, typeof asked.leaveRequestedAt], ['active', 'string']);
+    await settle();
+    assert.ok(toZara().some((e) => /Omar wants to stop being your caregiver/.test(e.subject)), 'the patient is told');
+    ok(await call('GET', `/care/caring/${invite.id}/view`, { token: omar }), 200);
+    assert.ok(ok(await call('GET', '/care/links', { token: mom })).find((l: any) => l.id === invite.id).leaveRequestedAt);
+    assert.equal(ok(await call('POST', `/care/links/${invite.id}/leave/decline`, { token: mom })).leaveRequestedAt, null);
+    await settle();
+    assert.ok(toOmar().some((e) => /would like you to keep helping/.test(e.subject)));
+    ok(await call('POST', `/care/caring/${invite.id}/leave`, { token: omar }), 202);
+    assert.equal(ok(await call('POST', `/care/caring/${invite.id}/leave/cancel`, { token: omar })).leaveRequestedAt, null, 'the caregiver can change their mind');
+    assert.equal((await call('POST', `/care/links/${invite.id}/leave/approve`, { token: mom })).status, 409, 'nothing to approve');
+    ok(await call('POST', `/care/caring/${invite.id}/leave`, { token: omar }), 202);
+    assert.equal((await call('POST', `/care/links/${invite.id}/leave/approve`, { token: omar })).status, 404, 'only the patient decides');
+    assert.equal(ok(await call('POST', `/care/links/${invite.id}/leave/approve`, { token: mom })).status, 'left');
+    assert.equal((await call('GET', `/care/caring/${invite.id}/view`, { token: omar })).status, 403, 'access ended');
+    const events = ok(await call('GET', `/care/links/${invite.id}/events`, { token: mom })).map((e: any) => e.type);
+    assert.ok(events.includes('leave_requested') && events.includes('leave_declined') && events.includes('left'));
+
+    // Deleting your own account: password needed; then signed out everywhere and can't sign in.
+    assert.equal((await call('POST', '/auth/delete-account', { token: mom, json: { password: 'wrong-password' } })).status, 400);
+    ok(await call('GET', '/auth/me', { token: mom }));
+    assert.deepEqual(ok(await call('POST', '/auth/delete-account', { token: mom, json: { password: 'Passw0rd!z' } })), { deleted: true, deleteAfterDays: 10 });
+    assert.equal((await call('GET', '/auth/me', { token: mom })).status, 401);
+    const status = await db.query<{ status: string }>(`SELECT status FROM users WHERE email = 'zara@example.com'`);
+    assert.equal(status.rows[0]!.status, 'deleted', 'closed, not erased');
+    assert.ok((await db.query(`SELECT 1 FROM medicines m JOIN users u ON u.id = m.user_id WHERE u.email = 'zara@example.com'`)).rows.length > 0, 'records kept');
+    await settle();
+    assert.ok(toZara().some((e) => /account will be deleted/.test(e.subject)));
   });
 
   await check('unknown or malformed ids are rejected cleanly', async () => {

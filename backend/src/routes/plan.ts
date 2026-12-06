@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import type { Db } from '../db.js';
 import { PAYMENT_ACCOUNTS, PAYMENT_REQUEST_METHODS, latestPaymentRequest, paymentRequestsNotSetUp, toOwnPaymentRequest, type PaymentRequestRow } from '../domain/payments.js';
-import { planSummaries, userPlan } from '../domain/plan.js';
+import { planSummaries, plansEnabled, userPlan } from '../domain/plan.js';
 import { currentUser } from '../http/auth.js';
 import { ApiError } from '../http/errors.js';
 import { conflict } from '../http/errors.js';
@@ -24,12 +24,18 @@ const paymentRequestFields = z.object({
     .min(4, 'Please enter the transaction ID from your receipt.')
     .max(80)
     .regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/, 'The transaction ID can contain letters, numbers, spaces and . _ / -'),
+  /** Which Premium offer was paid for. Older apps don't send it: the main Premium plan. */
+  planCode: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{1,39}$/)
+    .optional(),
 });
 
 /**
- * GET  /plan                    the account's plan and both plans' details (read-only)
+ * GET  /plan                    the account's plan, whether plans are on, and the plans shown (read-only)
  * GET  /plan/payment            where to pay for Premium, and the latest request's status
- * POST /plan/payment-requests   send a transaction ID and receipt screenshot (multipart: photo, method, transactionId)
+ * POST /plan/payment-requests   send a transaction ID and receipt screenshot (multipart: photo, method, transactionId, planCode?)
  *
  * Sending a request never changes the plan: an administrator checks the
  * payment and approves it in the admin dashboard, which then adds Premium days.
@@ -57,6 +63,16 @@ export function planRoutes(db: Db, uploads: Uploads): Router {
       throw new ApiError(403, 'caregiver_account', 'Plans are for people who take medicines. Caregiver accounts are free.');
     }
     const fields = paymentRequestFields.parse(req.body ?? {});
+    if (!(await plansEnabled(db))) {
+      throw new ApiError(409, 'plans_off', 'Carevia is free for everyone right now, so there is nothing to pay.');
+    }
+    // Only a shown, priced Premium offer can be paid for.
+    const offers = (await planSummaries(db)).filter((p) => p.tier === 'premium');
+    const offer = offers.find((p) => p.code === (fields.planCode ?? 'premium')) ?? (fields.planCode ? undefined : offers.find((p) => p.price));
+    if (!offer) throw new ApiError(404, 'plan_not_found', 'This plan is no longer offered. Please choose another one.');
+    if (!offer.price) {
+      throw new ApiError(409, 'price_not_set', `${offer.name} can’t be bought yet because its price hasn’t been set. Please check again later.`);
+    }
     const latest = await latestPaymentRequest(db, user.id);
     if (latest?.status === 'pending') {
       throw conflict('Your earlier payment is still being checked. Carevia will update your plan soon.', 'request_pending');
@@ -66,9 +82,13 @@ export function planRoutes(db: Db, uploads: Uploads): Router {
     try {
       const { rows } = await db
         .query<PaymentRequestRow>(
-          `INSERT INTO payment_requests (id, user_id, method, transaction_id, screenshot_path, screenshot_type)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-          [randomUUID(), user.id, fields.method, fields.transactionId, saved.fileName, saved.type],
+          // plan_code comes from db/13; before it runs, the main Premium plan is the only offer.
+          offer.code === 'premium'
+            ? `INSERT INTO payment_requests (id, user_id, method, transaction_id, screenshot_path, screenshot_type)
+               VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`
+            : `INSERT INTO payment_requests (id, user_id, method, transaction_id, screenshot_path, screenshot_type, plan_code)
+               VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+          [randomUUID(), user.id, fields.method, fields.transactionId, saved.fileName, saved.type, ...(offer.code === 'premium' ? [] : [offer.code])],
         )
         .catch(paymentRequestsNotSetUp);
       res.status(201).json(toOwnPaymentRequest(rows[0]!));

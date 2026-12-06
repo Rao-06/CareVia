@@ -308,12 +308,40 @@ export const devPreviewCareService: CareService = {
   async leave(caregiver, linkId) {
     await wait(SIMULATED_DELAY_MS);
     const link = caregiverLinkOrThrow(caregiver, linkId);
-    const next = save({
-      ...link,
-      status: 'left',
-      updatedAt: new Date().toISOString(),
-    });
+    if (link.leaveRequestedAt) return link;
+    const now = new Date().toISOString();
+    const next = save({ ...link, leaveRequestedAt: now, updatedAt: now });
+    log(next, 'leave_requested', `${next.caregiverName} asked to stop being your caregiver.`);
+    return next;
+  },
+
+  async cancelLeave(caregiver, linkId) {
+    await wait(SIMULATED_DELAY_MS);
+    const link = caregiverLinkOrThrow(caregiver, linkId);
+    if (!link.leaveRequestedAt) return link;
+    return save({ ...link, leaveRequestedAt: null, updatedAt: new Date().toISOString() });
+  },
+
+  async approveLeave(patient, linkId) {
+    await wait(SIMULATED_DELAY_MS);
+    const link = ownLinkOrThrow(patient, linkId);
+    if (link.status !== 'active' || !link.leaveRequestedAt) {
+      throw new CareError('There is no request to stop helping.');
+    }
+    const next = save({ ...link, status: 'left', leaveRequestedAt: null, updatedAt: new Date().toISOString() });
     log(next, 'left', `${next.caregiverName} stopped being your caregiver.`);
+    return next;
+  },
+
+  async declineLeave(patient, linkId) {
+    await wait(SIMULATED_DELAY_MS);
+    const link = ownLinkOrThrow(patient, linkId);
+    if (link.status !== 'active' || !link.leaveRequestedAt) {
+      throw new CareError('There is no request to stop helping.');
+    }
+    const next = save({ ...link, leaveRequestedAt: null, updatedAt: new Date().toISOString() });
+    log(next, 'leave_declined', `You asked ${next.caregiverName} to keep helping.`);
+    return next;
   },
 
   async getPatientView(caregiver, linkId, now): Promise<PatientView> {
